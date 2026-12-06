@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#3f4b3b">
-<meta name="compasso-version" content="6">
+<meta name="compasso-version" content="7">
 <title>Compasso · Rotinas</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -49,7 +49,7 @@ summary::-webkit-details-marker{display:none}
 .bt{flex:1;font-family:Georgia,serif;font-size:17px}.bt small{display:block;font:12px system-ui,sans-serif;color:var(--muted)}
 .bt em{font:600 11px system-ui,sans-serif;color:#fff;background:var(--accent);border-radius:8px;padding:2px 7px;vertical-align:middle;font-style:normal}
 .cnt{font-size:13px;background:var(--soft);border-radius:10px;padding:3px 9px;font-weight:600}
-.it{display:flex;align-items:center;gap:10px;margin:0;padding:9px 10px 9px 14px;border-top:1px solid var(--line);min-height:52px}
+.it{display:flex;align-items:center;gap:12px;margin:0;padding:12px 10px 12px 14px;border-top:1px solid var(--line);min-height:76px}
 .it .nm{cursor:pointer}
 .ck{flex:0 0 28px;width:28px;height:28px;padding:0;border-radius:50%;border:2px solid #b9ae9c;background:#fff;color:#fff;font-weight:700;font-size:16px;line-height:1;display:flex;align-items:center;justify-content:center}
 .it.done .ck{background:var(--ok);border-color:var(--ok)}
@@ -63,18 +63,18 @@ details.block.reg summary .cnt{background:#e5ddd0}
 label.inline{display:flex;align-items:center;gap:8px}label.inline input{width:18px;height:18px;margin:0}
 .vline{display:flex;width:100%;text-align:left;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;background:#fff;padding:9px 12px;margin:6px 0}.vline>span:first-child{flex:1}.vline small{display:block;color:var(--muted);font-size:12px}.vline.on{border:2px solid var(--green);background:#eef1e8}.vline b{font-size:12px;color:var(--green)}
 .whyrow{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)}
-.it .nm{flex:1;min-width:0;line-height:1.35}.it .nm b{display:block;font-weight:500}.it small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.it .nm{flex:1;min-width:0;line-height:1.4}.it .nm b{display:block;font-weight:500;margin-bottom:2px}.it small{display:block;color:var(--muted);font-size:12px;line-height:1.45;margin-top:5px}
 .it.done .nm b{color:var(--muted);text-decoration:line-through;text-decoration-color:#b9ae9c}.it.done .th{opacity:.55}
 .it.kid{padding-left:44px;background:#fbf7ef}
 .it.extra{background:#faf6ee}
-.th{width:44px;height:44px;flex:0 0 44px;border-radius:11px;background:#f2f5ea;border:1px solid #dce3d7;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;font-size:22px;color:var(--muted)}.th img{width:100%;height:100%;object-fit:contain;background:#fff}.th svg{width:40px;height:40px}.th.care{background-image:url(care-illustrations.svg);background-size:400% 400%;background-repeat:no-repeat}.th.emo{background:#faf4ea;border-color:var(--line)}.th.empty{background:var(--soft);border-color:var(--line)}
+.th{width:60px;height:60px;flex:0 0 60px;align-self:center;border-radius:14px;background:#f2f5ea;border:1px solid #dce3d7;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;font-size:30px;color:var(--muted)}.th img{width:100%;height:100%;object-fit:contain;background:#fff}.th svg{width:54px;height:54px}.th.care{background-image:url(care-illustrations.svg);background-size:400% 400%;background-repeat:no-repeat}.th.emo{background:#faf4ea;border-color:var(--line)}.th.empty{background:var(--soft);border-color:var(--line)}
 .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
-.src{display:inline-block;font-size:11px;border-radius:7px;padding:1px 6px;color:#fff;margin-right:4px;text-decoration:none}
+.src{display:inline-block;font-size:11px;line-height:1.5;border-radius:7px;padding:1px 7px;color:#fff;margin-right:6px;text-decoration:none}
 .src.rotina{background:#8a8172}.src.ritual{background:var(--ritual)}.src.cuidado{background:var(--cuidado)}.src.ninho{background:var(--ninho)}
 .sub{padding:10px 14px 4px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;border-top:1px dashed var(--line)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:10px 0}
 .line{display:flex;width:100%;text-align:left;align-items:center;gap:8px;border:0;border-top:1px solid var(--line);border-radius:0;background:none;padding:9px 2px}
-.line>span:not(.th){flex:1}.line>span:last-child{flex:0 0 auto}.line .th{width:36px;height:36px;flex-basis:36px;font-size:18px}.line small{display:block;color:var(--muted);font-size:12px}.line.kid{padding-left:22px}
+.line>span:not(.th){flex:1}.line>span:last-child{flex:0 0 auto}.line .th{width:40px;height:40px;flex-basis:40px;font-size:20px}.line .th svg{width:36px;height:36px}.line small{display:block;color:var(--muted);font-size:12px}.line.kid{padding-left:22px}
 .ok{color:var(--ok);font-size:13px;font-weight:600}.bad{color:#9b3324;font-size:13px}
 .hist{display:grid;grid-template-columns:100px 1fr 44px;align-items:center;gap:10px;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:8px 0}
 .hist .bar{background:var(--soft)}.hist .bar i{background:var(--ok)}.hist b{text-align:right}.hist b small{display:block;font-size:10px;color:var(--muted);font-weight:400}
@@ -89,7 +89,7 @@ legend{font-size:13px;color:var(--muted);padding:0 4px}
 .quick{display:flex;gap:6px;margin-top:6px}.quick button{font-size:12px;padding:4px 8px}
 .picker{max-height:260px;overflow:auto;margin-top:8px}
 .pg>b{display:block;margin:8px 0 4px;font-size:13px}
-.pk .th{width:34px;height:34px;flex-basis:34px;font-size:16px}.pk{display:flex;gap:8px;align-items:center;margin:0;padding:6px 4px;border-radius:8px}.pk input{width:18px;height:18px;flex:0 0 18px;margin-top:2px}.pk small{display:block;color:var(--muted);font-size:12px}.pk.sel{background:var(--soft)}
+.pk .th{width:36px;height:36px;flex-basis:36px;font-size:18px}.pk .th svg{width:32px;height:32px}.pk{display:flex;gap:8px;align-items:center;margin:0;padding:6px 4px;border-radius:8px}.pk input{width:18px;height:18px;flex:0 0 18px;margin-top:2px}.pk small{display:block;color:var(--muted);font-size:12px}.pk.sel{background:var(--soft)}
 .err{color:#9b3324;font-size:13px;min-height:1em}
 #login{max-width:400px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px;text-align:center}
 #login img{width:72px;height:72px;border-radius:16px}#login form{text-align:left}#login .row{justify-content:center;margin-top:10px}
@@ -125,6 +125,6 @@ legend{font-size:13px;color:var(--muted);padding:0 4px}
   <nav id="nav"></nav>
 </div>
 <dialog id="modal"></dialog>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

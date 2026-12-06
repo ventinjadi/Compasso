@@ -299,10 +299,10 @@ function rowHtml(r, kid) {
   const lead = r.ent.find(e => e.s === 'ritual' && e.photo) || r.ent.find(e => e.s === 'cuidado') || r.ent[0] || (r.linksAll[0] || null);
   const pic = lead ? art(lead) : art(emoji ? { s: 'emoji', emoji } : null);
   const desc = r.ent.length
-    ? r.ent.map(e => chip(e.s, SRC[e.s] + (e.done ? ' ✓' : '')) + esc(e.name) + (e.sub ? ' · ' + esc(e.sub) : '')).join('<br>')
-    : chip('rotina', 'Rotina') + esc(daysLabel(r.i.days)) + (r.i.note ? ' · ' + esc(r.i.note) : '');
+    ? r.ent.map(e => '<small>' + chip(e.s, SRC[e.s] + (e.done ? ' ✓' : '')) + esc(e.name) + (e.sub ? ' · ' + esc(e.sub) : '') + '</small>').join('')
+    : '<small>' + chip('rotina', 'Rotina') + esc(daysLabel(r.i.days)) + (r.i.note ? ' · ' + esc(r.i.note) : '') + '</small>';
   const k = (r.kids || []).map(x => rowHtml(x, true)).join('');
-  return line('item' + SEP + r.i.id, r.done, r.skip, pic, title, (r.ent.length && r.i.note ? '<small>' + esc(r.i.note) + '</small>' : '') + '<small>' + desc + '</small>', kid ? 'kid' : '') + k;
+  return line('item' + SEP + r.i.id, r.done, r.skip, pic, title, (r.ent.length && r.i.note ? '<small>' + esc(r.i.note) + '</small>' : '') + desc, kid ? 'kid' : '') + k;
 }
 const SEP = '\u001f'; // separador das chaves (ids do Cuidado têm “|”)
 const REASONS = { esqueci: 'Esqueci', acabou: 'Produto acabou', tempo: 'Sem tempo', naoprecisou: 'Não precisou', outro: 'Outro motivo' };
