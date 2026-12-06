@@ -291,13 +291,20 @@ function art(e) {
   return '<span class="th empty"></span>';
 }
 const bar2 = (d, x, t, cls) => '<div class="bar' + (cls ? ' ' + cls : '') + '"><i style="width:' + (t ? 100 * d / t : 0) + '%"></i><i class="x" style="width:' + (t ? 100 * x / t : 0) + '%"></i></div>';
+function itemPic(i, ent = []) {
+  const m = i.img || {}, emoji = m.emoji || splitEmoji(i.name)[1];
+  if (m.t === 'photo' && m.src) return '<span class="th own"><img src="' + esc(m.src) + '" alt=""></span>';
+  if (m.t === 'emoji' && emoji) return art({ s: 'emoji', emoji });
+  const all = [...ent, ...i.links.map(catalogEntry).filter(Boolean)];
+  const lead = all.find(e => e.s === 'ritual' && e.photo) || all.find(e => e.s === 'cuidado') || all[0];
+  return lead ? art(lead) : art(emoji ? { s: 'emoji', emoji } : null);
+}
 const chip = (s, t) => '<span class="src ' + s + '">' + esc(t) + '</span>';
 let open = {};
 function rowHtml(r, kid) {
   const [title, emoji] = splitEmoji(r.i.name);
   // imagem: a do item vinculado (foto do Ritual, ilustração do Cuidado, cômodo do Ninho); se não houver, o emoji do Todoist
-  const lead = r.ent.find(e => e.s === 'ritual' && e.photo) || r.ent.find(e => e.s === 'cuidado') || r.ent[0] || (r.linksAll[0] || null);
-  const pic = lead ? art(lead) : art(emoji ? { s: 'emoji', emoji } : null);
+  const pic = '<span class="picbtn" data-editpic="' + esc(r.i.id) + '" title="Trocar imagem">' + itemPic(r.i, r.ent) + '</span>';
   const desc = r.ent.length
     ? r.ent.map(e => '<small>' + chip(e.s, SRC[e.s] + (e.done ? ' ✓' : '')) + esc(e.name) + (e.sub ? ' · ' + esc(e.sub) : '') + '</small>').join('')
     : '<small>' + chip('rotina', 'Rotina') + esc(daysLabel(r.i.days)) + (r.i.note ? ' · ' + esc(r.i.note) : '') + '</small>';
@@ -361,7 +368,7 @@ function viewRoutine() {
     const items = E.items.filter(i => i.block === b.id).sort((a, c) => a.order - c.order);
     const tops = items.filter(i => !i.parent);
     h += '<section class="card"><div class="row"><h3 class="grow">' + esc(b.name) + '<small>' + esc(b.window) + ' · ' + items.length + ' itens</small></h3><button data-a="editblock" data-id="' + esc(b.id) + '">Editar</button><button data-a="newitem" data-id="' + esc(b.id) + '">+ Item</button></div>' +
-      (tops.map(i => [i, ...items.filter(k => k.parent === i.id)]).flat().map(i => '<button class="line' + (i.parent ? ' kid' : '') + '" data-a="edititem" data-id="' + esc(i.id) + '">' + art(i.links.map(catalogEntry).filter(Boolean)[0] || (splitEmoji(i.name)[1] ? { s: 'emoji', emoji: splitEmoji(i.name)[1] } : null)) + '<span>' + esc(splitEmoji(i.name)[0]) + '<small>' + esc(daysLabel(i.days)) + (i.links.length ? ' · ' + i.links.map(l => SRC[l.s]).join(', ') : '') + '</small></span><span>›</span></button>').join('') || '<p class="muted">Bloco vazio. Itens do Ritual, Cuidado e Ninho podem aparecer aqui conforme o dia.</p>') + '</section>';
+      (tops.map(i => [i, ...items.filter(k => k.parent === i.id)]).flat().map(i => '<button class="line' + (i.parent ? ' kid' : '') + '" data-a="edititem" data-id="' + esc(i.id) + '">' + itemPic(i) + '<span>' + esc(splitEmoji(i.name)[0]) + '<small>' + esc(daysLabel(i.days)) + (i.links.length ? ' · ' + i.links.map(l => SRC[l.s]).join(', ') : '') + '</small></span><span>›</span></button>').join('') || '<p class="muted">Bloco vazio. Itens do Ritual, Cuidado e Ninho podem aparecer aqui conforme o dia.</p>') + '</section>';
   }
   h += '<section class="card"><h3>Atualizar a partir do Todoist</h3><p class="muted">No Todoist, abra o subprojeto (ex.: “Acordar 🌞”) → ⋯ → Exportar como CSV. Depois escolha o bloco e o arquivo aqui. A ordem e os dias são substituídos; vínculos de itens com o mesmo nome são mantidos.</p><label>Bloco<select id="csvblock">' + blocksSorted().map(b => '<option value="' + esc(b.id) + '">' + esc(b.name) + '</option>').join('') + '<option value="__new">Novo bloco (nome do arquivo)</option></select></label><input type="file" id="csvfile" accept=".csv,text/csv"><small id="csvmsg"></small></section>';
   h += '<section class="card"><h3>Backup</h3><div class="row"><button data-a="export">Exportar backup</button><button data-a="import">Importar backup</button><input type="file" id="importfile" accept="application/json,.json" hidden></div></section>';
@@ -522,12 +529,30 @@ function linkPicker(links) {
   for (const l of links) if (!all.some(x => x.s === l.s && String(x.id) === String(l.id))) all.push({ s: l.s, id: l.id, name: String(l.id), sub: 'não encontrado no ' + SRC[l.s] });
   return '<fieldset><legend>Vínculos com seus apps</legend><input id="linkfilter" placeholder="Buscar (ex.: protetor, lentes, louça)"><div class="picker">' + ['ritual', 'cuidado', 'ninho'].map(s => '<div class="pg"><b>' + SRC[s] + '</b>' + all.filter(x => x.s === s).map(x => '<label class="pk' + (has(x) ? ' sel' : '') + '"><input type="checkbox" name="link" value="' + esc(x.s + '\u0001' + x.id) + '"' + (has(x) ? ' checked' : '') + '>' + art(x) + '<span>' + esc(x.name) + '<small>' + esc(x.sub) + '</small></span></label>').join('') + '</div>').join('') + '</div></fieldset>';
 }
-function itemDialog(it, blockId) {
-  const V = ed(), vid = V.id;
+// reduz a foto para caber leve no banco (lado maior 240 px)
+function shrink(file) {
+  return new Promise((ok, no) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { const k = Math.min(1, 240 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.82)); };
+    im.onerror = () => { URL.revokeObjectURL(url); no(new Error('Não consegui abrir essa imagem.')); };
+    im.src = url;
+  });
+}
+function picField(it) {
+  const m = it.img || {}, t = m.t || 'auto', emoji = m.emoji || splitEmoji(it.name)[1] || '';
+  const hasLink = it.links.length > 0;
+  return '<fieldset class="picfield"><legend>Imagem</legend><div class="picrow"><span id="picprev">' + itemPic(it) + '</span><div class="picopts">' +
+    '<label class="inline"><input type="radio" name="pict" value="auto"' + (t === 'auto' ? ' checked' : '') + '> ' + (hasLink ? 'Do app vinculado' : 'Emoji do nome') + '</label>' +
+    '<label class="inline"><input type="radio" name="pict" value="emoji"' + (t === 'emoji' ? ' checked' : '') + '> Emoji <input name="emoji" id="emojiin" maxlength="16" value="' + esc(emoji) + '" class="emoji-in" aria-label="Emoji"></label>' +
+    '<label class="inline"><input type="radio" name="pict" value="photo"' + (t === 'photo' ? ' checked' : '') + '> Foto minha</label>' +
+    '<div class="row"><label class="filebtn">Escolher foto<input type="file" id="picfile" accept="image/*" hidden></label><small id="picmsg"></small></div></div></div><input type="hidden" name="picsrc" id="picsrc" value="' + esc(m.src || '') + '"></fieldset>';
+}
+function itemDialog(it, blockId, vidIn) {
+  const V = (vidIn && state.versions.find(v => v.id === vidIn)) || ed(), vid = V.id;
   const isNew = !it; it = it || { id: uid(), block: blockId, name: '', note: '', days: [0, 1, 2, 3, 4, 5, 6], order: Math.max(-1, ...V.items.filter(i => i.block === blockId).map(i => i.order)) + 1, parent: null, links: [] };
   const tops = V.items.filter(i => i.block === it.block && !i.parent && i.id !== it.id).sort((a, b) => a.order - b.order);
   dialog(isNew ? 'Novo item' : 'Editar item',
-    '<label>Nome<input name="name" required maxlength="160" value="' + esc(it.name) + '"></label><label>Observação<input name="note" maxlength="300" value="' + esc(it.note) + '"></label>' +
+    picField(it) + '<label>Nome<input name="name" required maxlength="160" value="' + esc(it.name) + '"></label><label>Observação<input name="note" maxlength="300" value="' + esc(it.note) + '"></label>' +
     '<label>Bloco<select name="block">' + blocksSorted().map(b => '<option value="' + esc(b.id) + '"' + (b.id === it.block ? ' selected' : '') + '>' + esc(b.name) + '</option>').join('') + '</select></label>' +
     '<label>Dentro de<select name="parent"><option value="">— item principal —</option>' + tops.map(i => '<option value="' + esc(i.id) + '"' + (i.id === it.parent ? ' selected' : '') + '>' + esc(i.name) + '</option>').join('') + '</select></label>' +
     '<label>Posição no bloco<input name="order" type="number" step="0.5" value="' + it.order + '"></label>' + daysField(it.days) + linkPicker(it.links),
@@ -536,7 +561,11 @@ function itemDialog(it, blockId) {
       const days = f.getAll('day').map(Number); if (!days.length) throw new Error('Escolha pelo menos um dia.');
       const links = f.getAll('link').map(v => { const [s, id] = String(v).split('\u0001'); return { s, id: s === 'ninho' ? Number(id) : id }; });
       const block = String(f.get('block')), parent = block === it.block ? (f.get('parent') || null) : null;
-      const upd = { name, note: String(f.get('note')).trim(), block, parent, order: Number(f.get('order')) || 0, days, links };
+      const pt = String(f.get('pict') || 'auto'), em = String(f.get('emoji') || '').trim(), src = String(f.get('picsrc') || '');
+      if (pt === 'photo' && !src) throw new Error('Escolha uma foto ou outra opção de imagem.');
+      if (pt === 'emoji' && !em) throw new Error('Digite um emoji.');
+      const img = pt === 'photo' ? { t: 'photo', src } : pt === 'emoji' ? { t: 'emoji', emoji: em } : null;
+      const upd = { name, note: String(f.get('note')).trim(), block, parent, order: Number(f.get('order')) || 0, days, links, img };
       const id = it.id;
       change(s => { const v = vOf(s, vid); if (!v) return; const x = v.items.find(i => i.id === id); if (x) Object.assign(x, upd); else v.items.push({ id, ...upd }); });
     },
@@ -544,6 +573,11 @@ function itemDialog(it, blockId) {
   modal.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const q = b.dataset.q.split(',').map(Number); modal.querySelectorAll('input[name=day]').forEach(c => c.checked = q.includes(+c.value)); });
   $('linkfilter').oninput = e => { const t = e.target.value.toLowerCase(); modal.querySelectorAll('.pk').forEach(l => l.hidden = t && !l.textContent.toLowerCase().includes(t) && !l.querySelector('input').checked); };
   modal.querySelectorAll('.pk input').forEach(c => c.onchange = () => c.closest('.pk').classList.toggle('sel', c.checked));
+  const prev = () => { const f = new FormData($('dlg')), pt = f.get('pict'), tmp = { ...it, name: String(f.get('name') || it.name), links: it.links, img: pt === 'photo' ? { t: 'photo', src: $('picsrc').value } : pt === 'emoji' ? { t: 'emoji', emoji: $('emojiin').value.trim() } : null }; $('picprev').innerHTML = itemPic(tmp); };
+  modal.querySelectorAll('input[name=pict]').forEach(r => r.onchange = prev);
+  $('emojiin').oninput = () => { modal.querySelector('input[name=pict][value=emoji]').checked = true; prev(); };
+  $('emojiin').onfocus = () => { modal.querySelector('input[name=pict][value=emoji]').checked = true; prev(); };
+  $('picfile').onchange = async e => { const file = e.target.files[0]; if (!file) return; $('picmsg').textContent = 'Preparando…'; try { $('picsrc').value = await shrink(file); modal.querySelector('input[name=pict][value=photo]').checked = true; $('picmsg').textContent = ''; prev(); } catch (err) { $('picmsg').textContent = err.message; } };
 }
 function versionDialog(v) {
   const isNew = !v, vs = state.versions;
@@ -622,6 +656,7 @@ async function importCsv(file, blockSel) {
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; window.scrollTo(0, 0); render(); return; }
   if (!e.target.closest('dialog')) {
+    const pb = e.target.closest('[data-editpic]'); if (pb) { const V = ver(day), it = V.items.find(i => i.id === pb.dataset.editpic); if (it) itemDialog(it, null, V.id); return; }
     const ck = e.target.closest('[data-ck]'); if (ck) { tapDone(ck.dataset.ck); return; }
     const xb = e.target.closest('[data-xb]'); if (xb) { skipDialog(xb.dataset.xb); return; }
   }
