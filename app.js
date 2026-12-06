@@ -256,6 +256,7 @@ function plan(d) {
     if (e.s === 'ritual') target = state.placement.ritual[e.group];
     else if (e.s === 'cuidado') target = state.placement.cuidado[e.group] || state.placement.cuidado['Cuidados personalizados'];
     else target = (w === 0 || w === 6) ? (state.placement.ninho[String(w)] || state.placement.ninho.weekday) : e.morning ? state.placement.ninho.morning : state.placement.ninho.weekday;
+    if (V.blockOf?.[linkKey(e)]) target = V.blockOf[linkKey(e)]; // movido para outro bloco pelos pontinhos
     if (target) find(target).extras.push(e);
   }
   const pos = V.pos || {};
@@ -330,7 +331,7 @@ function viewToday() {
   const warn = ['ritual', 'cuidado', 'ninho'].filter(s => !src[s].ok).map(s => SRC[s] + ': ' + esc(src[s].err || 'não carregou')).join(' · ');
   let h = '<div class="hero"><div class="daynav"><button data-a="prev" aria-label="Dia anterior">‹</button><div><b>' + esc(longDate(day)) + '</b><small>' + (day === today() ? 'Hoje' : '<button class="today" data-a="today">Voltar para hoje</button>') + '</small></div><button data-a="next" aria-label="Próximo dia">›</button></div>' +
     '<div class="big">' + done + ' de ' + total + '</div>' + bar2(done, skipped, total) + '<div class="stats"><span>✓ <b>' + done + '</b> feitos</span><span>✗ <b>' + skipped + '</b> não feitos</span><span><b>' + (total - done - skipped) + '</b> sem registro</span></div>' + (warn ? '<p class="warn">Não consegui ler: ' + warn + '</p>' : '') + '</div>';
-  if (!blocks.length) h += '<p class="empty">Nada planejado para este dia.</p>'; else h += '<small class="hint">Segure os seis pontinhos e arraste para mudar a ordem dentro do bloco.</small>';
+  if (!blocks.length) h += '<p class="empty">Nada planejado para este dia.</p>'; else h += '<small class="hint">Segure os seis pontinhos e arraste para mudar a ordem ou levar para outro bloco.</small>';
   for (const x of blocks) {
     const isOpen = open[day + x.b.id] ?? (x.b.id === cur || (cur === null && x.done < x.total));
     h += '<details class="block' + (x.b.id === cur ? ' now' : '') + (x.total && x.done === x.total ? ' full' : x.total && x.done + x.skipped === x.total ? ' reg' : '') + '" data-block="' + esc(x.b.id) + '"' + (isOpen ? ' open' : '') + '><summary><span class="bt">' + esc(x.b.name) + (x.b.id === cur ? ' <em>agora</em>' : '') + '<small>' + esc(x.b.window) + '</small></span><span class="cnt">' + x.done + '/' + x.total + (x.skipped ? ' <s>✗' + x.skipped + '</s>' : '') + '</span></summary>' + bar2(x.done, x.skipped, x.total, 'thin') +
@@ -338,6 +339,15 @@ function viewToday() {
       (x.tail.length ? '<div class="sub">Também hoje, dos seus apps</div>' + x.tail.map(z => srow(z.k, extraHtml(z.e))).join('') : '') + '</div></details>';
   }
   return h;
+}
+function moveTo(key, to) {
+  const vid = ver(day).id;
+  change(s => {
+    const v = vOf(s, vid); if (!v || !v.blocks.some(b => b.id === to)) return;
+    if (key.startsWith('i:')) { const id = key.slice(2), it = v.items.find(i => i.id === id); if (!it) return; it.block = to; it.parent = null; v.items.filter(k => k.parent === id).forEach(k => { k.block = to; }); }
+    else { v.blockOf = v.blockOf || {}; v.blockOf[key] = to; }
+  });
+  const b = ver(day).blocks.find(x => x.id === to); status('Movido para ' + esc(b?.name || 'outro bloco'));
 }
 function reorderHouse(keys) {
   const hp = state.housePos || {}, base = new Map(N.catalog().map((t, n) => [t.id, 1000 + n]));
@@ -682,20 +692,28 @@ let drag = null;
 document.addEventListener('pointerdown', e => {
   const hd = e.target.closest('.handle'); if (!hd) return;
   e.preventDefault(); const row = hd.closest('.srow'), list = row.parentNode;
-  drag = { row, list, id: e.pointerId }; row.classList.add('dragging'); list.classList.add('sorting');
+  drag = { row, list, cur: list, id: e.pointerId }; row.classList.add('dragging'); list.classList.add('sorting');
   try { hd.setPointerCapture(e.pointerId); } catch {}
 });
 document.addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id) return; e.preventDefault();
-  const y = e.clientY, rows = [...drag.list.querySelectorAll(':scope > .srow, :scope > .sub')].filter(r => r !== drag.row);
+  const y = e.clientY;
+  // no Hoje dá para levar o item para outro bloco; passar por cima de um bloco fechado abre ele
+  if (drag.list.dataset.block !== 'casa') {
+    const det = document.elementFromPoint(e.clientX, y)?.closest('details.block');
+    if (det) { if (!det.open) { det.open = true; open[day + det.dataset.block] = true; } const l = det.querySelector('.sortlist'); if (l && l !== drag.cur) { drag.cur.classList.remove('sorting'); drag.cur = l; l.classList.add('sorting'); } }
+  }
+  const list = drag.cur, rows = [...list.querySelectorAll(':scope > .srow, :scope > .sub')].filter(r => r !== drag.row);
   const next = rows.find(r => { const b = r.getBoundingClientRect(); return y < b.top + b.height / 2; });
-  if (next) { if (drag.row.nextElementSibling !== next) drag.list.insertBefore(drag.row, next); } else if (drag.list.lastElementChild !== drag.row) drag.list.appendChild(drag.row);
+  if (next) { if (drag.row.nextElementSibling !== next || drag.row.parentNode !== list) list.insertBefore(drag.row, next); } else if (list.lastElementChild !== drag.row) list.appendChild(drag.row);
   if (y < 70) window.scrollBy(0, -14); else if (y > innerHeight - 110) window.scrollBy(0, 14);
 }, { passive: false });
 function endDrag(e) {
   if (!drag || (e && e.pointerId !== drag.id)) return;
-  const { row, list } = drag; drag = null; row.classList.remove('dragging'); list.classList.remove('sorting');
-  reorder(list.dataset.block, [...list.querySelectorAll(':scope > .srow')].map(r => r.dataset.key));
+  const { row, list, cur } = drag; drag = null; row.classList.remove('dragging'); list.classList.remove('sorting'); cur.classList.remove('sorting');
+  const keys = [...cur.querySelectorAll(':scope > .srow')].map(r => r.dataset.key);
+  if (cur !== list) moveTo(row.dataset.key, cur.dataset.block);
+  reorder(cur.dataset.block, keys);
 }
 document.addEventListener('pointerup', endDrag); document.addEventListener('pointercancel', endDrag);
 document.addEventListener('click', e => { if (e.target.closest('.handle')) e.preventDefault(); }, true);
