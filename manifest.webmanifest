@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "Compasso — Rotinas",
+  "short_name": "Compasso",
+  "description": "Sua rotina do dia, juntando Ritual, Cuidado e Ninho.",
+  "lang": "pt-BR",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3eee4",
+  "theme_color": "#3f4b3b",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#3f4b3b">
+<meta name="compasso-version" content="1">
+<title>Compasso · Rotinas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+:root{--bg:#f3eee4;--card:#fffdf8;--ink:#2e2a24;--muted:#756c60;--line:#e3dccd;--green:#3f4b3b;--accent:#b8683f;--soft:#efe5d4;--ok:#5f7d4e;--ritual:#6b5b8c;--cuidado:#3f6a78;--ninho:#9a6a2f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:600;margin:.2em 0 .4em}
+h2{font-size:21px}h3{font-size:17px}h3 small{display:block;font:12px system-ui,sans-serif;color:var(--muted)}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:11px;padding:8px 12px;cursor:pointer}
+button.primary{background:var(--green);color:#fff;border-color:var(--green)}
+button.danger{color:#9b3324;border-color:#e6c2b9}
+button.link{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;font-size:13px}
+input,select{font:inherit;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+label{display:block;margin:8px 0;font-size:14px}
+label>input,label>select{margin-top:4px}
+a{color:var(--accent)}
+header{display:flex;align-items:center;gap:10px;padding:14px 16px 6px;max-width:720px;margin:0 auto}
+header img{width:40px;height:40px;border-radius:10px}
+header h1{font-size:23px;margin:0}header small{display:block;color:var(--muted);font-size:11px;letter-spacing:.08em}
+.grow{flex:1}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row.end{justify-content:flex-end}
+main{max-width:720px;margin:0 auto;padding:0 14px}
+#status{display:block;min-height:18px;font-size:12px;color:var(--muted);padding:0 2px 6px}
+.muted{color:var(--muted);font-size:13px}.empty{text-align:center;color:var(--muted);padding:30px 0}
+.warn{background:#fbecd9;border-radius:10px;padding:8px 10px;font-size:13px;color:#7a4b16;margin:10px 0 0}
+.hero{background:var(--green);color:#f5efe3;border-radius:20px;padding:14px 16px 16px;margin-bottom:12px}
+.hero .daynav{display:flex;align-items:center;gap:10px;text-align:center}
+.hero .daynav>div{flex:1}.hero .daynav b{display:block;font-family:Georgia,serif;font-size:18px}.hero .daynav small{color:#d5d9c9;font-size:12px}
+.hero .daynav button{background:#ffffff1c;border-color:#ffffff33;color:#fff;font-size:20px;line-height:1;width:42px;height:42px;padding:0}
+.hero .link{color:#f3c9a6}
+.big{font-family:Georgia,serif;font-size:30px;margin:10px 0 6px}
+.bar{display:block;height:9px;background:#ffffff2b;border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:#e8b17f;border-radius:9px;transition:width .3s}
+.bar.thin{height:5px;background:var(--soft);margin:0 14px 6px}.bar.thin i{background:var(--accent)}
+details.block{background:var(--card);border:1px solid var(--line);border-radius:16px;margin:10px 0;overflow:hidden}
+details.block.now{border:2px solid var(--accent)}
+details.block.full summary .cnt{background:var(--ok);color:#fff}
+summary{list-style:none;display:flex;align-items:center;gap:10px;padding:13px 14px;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+.bt{flex:1;font-family:Georgia,serif;font-size:17px}.bt small{display:block;font:12px system-ui,sans-serif;color:var(--muted)}
+.bt em{font:600 11px system-ui,sans-serif;color:#fff;background:var(--accent);border-radius:8px;padding:2px 7px;vertical-align:middle;font-style:normal}
+.cnt{font-size:13px;background:var(--soft);border-radius:10px;padding:3px 9px;font-weight:600}
+.it{display:flex;align-items:center;gap:11px;margin:0;padding:10px 14px;border-top:1px solid var(--line);cursor:pointer;min-height:48px}
+.it input{width:22px;height:22px;flex:0 0 22px;margin:0;accent-color:var(--green)}
+.it .nm{flex:1;min-width:0}.it small{display:block;color:var(--muted);font-size:12px}
+.it.done .nm{color:var(--muted);text-decoration:line-through;text-decoration-color:#b9ae9c}
+.it.done .nm small,.it.done .tags{text-decoration:none}
+.it.kid{padding-left:44px;background:#fbf7ef}
+.it.extra{background:#faf6ee}
+.th{width:34px;height:34px;object-fit:cover;border-radius:8px;flex:0 0 34px;background:#eee}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.src{display:inline-block;font-size:11px;border-radius:7px;padding:1px 6px;color:#fff;margin-right:4px;text-decoration:none}
+.src.ritual{background:var(--ritual)}.src.cuidado{background:var(--cuidado)}.src.ninho{background:var(--ninho)}
+.sub{padding:10px 14px 4px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;border-top:1px dashed var(--line)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:10px 0}
+.line{display:flex;width:100%;text-align:left;align-items:center;gap:8px;border:0;border-top:1px solid var(--line);border-radius:0;background:none;padding:9px 2px}
+.line span:first-child{flex:1}.line small{display:block;color:var(--muted);font-size:12px}.line.kid{padding-left:22px}
+.ok{color:var(--ok);font-size:13px;font-weight:600}.bad{color:#9b3324;font-size:13px}
+.hist{display:grid;grid-template-columns:100px 1fr 44px;align-items:center;gap:10px;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:8px 0}
+.hist .bar{background:var(--soft)}.hist .bar i{background:var(--accent)}.hist b{text-align:right}
+nav#nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px max(10px,calc(50% - 360px)) calc(8px + env(safe-area-inset-bottom));background:#fffdf8f2;border-top:1px solid var(--line);backdrop-filter:blur(6px)}
+nav#nav button{padding:10px 4px;font-size:14px}nav#nav button.on{background:var(--green);color:#fff;border-color:var(--green)}
+dialog{border:0;border-radius:18px;padding:0;width:min(560px,94vw);max-height:90dvh;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#2e2a2466}
+dialog form{padding:16px}
+fieldset{border:1px solid var(--line);border-radius:12px;margin:10px 0;padding:8px 10px}
+legend{font-size:13px;color:var(--muted);padding:0 4px}
+.days label{display:inline-flex;align-items:center;gap:4px;margin:4px 8px 4px 0}.days input{width:18px;height:18px}
+.quick{display:flex;gap:6px;margin-top:6px}.quick button{font-size:12px;padding:4px 8px}
+.picker{max-height:260px;overflow:auto;margin-top:8px}
+.pg>b{display:block;margin:8px 0 4px;font-size:13px}
+.pk{display:flex;gap:8px;align-items:flex-start;margin:0;padding:6px 4px;border-radius:8px}.pk input{width:18px;height:18px;flex:0 0 18px;margin-top:2px}.pk small{display:block;color:var(--muted);font-size:12px}.pk.sel{background:var(--soft)}
+.err{color:#9b3324;font-size:13px;min-height:1em}
+#login{max-width:400px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px;text-align:center}
+#login img{width:72px;height:72px;border-radius:16px}#login form{text-align:left}#login .row{justify-content:center;margin-top:10px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<section id="login" hidden>
+  <img src="icon.svg" alt="">
+  <h1>Compasso</h1>
+  <p class="muted">Sua rotina do dia, no ritmo certo. Use a mesma conta dos seus outros apps.</p>
+  <form id="loginform">
+    <label>E-mail<input type="email" id="email" required autocomplete="username"></label>
+    <label>Senha<input type="password" id="password" required minlength="6" autocomplete="current-password"></label>
+    <div class="row"><button class="primary">Entrar</button><button type="button" id="signup">Criar conta</button></div>
+  </form>
+  <div class="row"><button type="button" id="google">Entrar com Google</button></div>
+  <p id="loginmsg" class="muted"></p>
+</section>
+<div id="app" hidden>
+  <header><img src="icon.svg" alt=""><div class="grow"><small>ROTINAS</small><h1>Compasso</h1></div><button id="logout">Sair</button></header>
+  <main><small id="status"></small><div id="content"></div></main>
+  <nav id="nav"></nav>
+</div>
+<dialog id="modal"></dialog>
+<script src="app.js?v=1"></script>
+</body>
+</html>

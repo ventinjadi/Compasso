@@ -1,0 +1,495 @@
+'use strict';
+const $ = x => document.getElementById(x);
+
+/* ---------- login compartilhado com os outros apps ---------- */
+const OWN_KEY = 'compasso-auth-v1';
+function pickAuthKey() {
+  try {
+    if (localStorage.getItem(OWN_KEY) || localStorage.getItem('compasso-no-share')) return OWN_KEY;
+    const ok = k => { try { const v = JSON.parse(localStorage.getItem(k)); return !!(v && v.refresh_token && v.user && v.user.id); } catch { return false; } };
+    const pref = localStorage.getItem('compasso-shared-key');
+    if (pref && ok(pref)) return pref;
+    const keys = Object.keys(localStorage).filter(k => k !== OWN_KEY && (/-auth-v\d+$/.test(k) || /^sb-xnqhbicvmjzqxzqnatqp-auth-token$/.test(k)) && ok(k));
+    keys.sort((a, b) => (b.startsWith('ritual') ? 1 : 0) - (a.startsWith('ritual') ? 1 : 0));
+    if (keys[0]) { localStorage.setItem('compasso-shared-key', keys[0]); return keys[0]; }
+  } catch {}
+  return OWN_KEY;
+}
+const AUTH_KEY = pickAuthKey();
+const sb = window.supabase?.createClient('https://xnqhbicvmjzqxzqnatqp.supabase.co', 'sb_publishable_mVvI7bFqNltSEXdX_qjPGw_zyK8v6Q4', { auth: { storageKey: AUTH_KEY } });
+const TABLE = 'compasso_state';
+
+/* ---------- utilidades ---------- */
+const pad = n => String(n).padStart(2, '0');
+const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+const today = () => iso(new Date());
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
+const wd = s => parse(s).getDay();
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).replace(/[^a-zA-Z0-9-]/g, '');
+const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clone = x => JSON.parse(JSON.stringify(x));
+const longDate = s => { const t = parse(s).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }); return t[0].toUpperCase() + t.slice(1); };
+const short = s => parse(s).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const SRC = { ritual: 'Ritual', cuidado: 'Cuidado', ninho: 'Ninho' };
+const SRC_URL = { ritual: 'https://ventinjadi.github.io/Ritual/', cuidado: 'https://ventinjadi.github.io/cuidado/', ninho: 'https://ventinjadi.github.io/Ninho/' };
+const daysLabel = d => { const s = [...d].sort().join(','); if (s === '0,1,2,3,4,5,6') return 'Todo dia'; if (s === '1,2,3,4,5') return 'Dias úteis'; if (s === '0,6') return 'Fim de semana'; if (!d.length) return 'Nenhum dia'; return WEEK_ORDER.filter(x => d.includes(x)).map(x => WD[x]).join(', '); };
+
+/* ---------- estado do Compasso ---------- */
+let user = null, state = null, revision = null, day = today(), tab = 'Hoje', blocked = false;
+const empty = () => ({ v: 1, blocks: [], items: [], checks: {}, placement: { ritual: {}, cuidado: {}, ninho: {} } });
+function valid(d) {
+  if (!d || typeof d !== 'object' || !Array.isArray(d.blocks) || !Array.isArray(d.items) || typeof d.checks !== 'object' || !d.checks) return false;
+  if (!d.blocks.every(b => b && typeof b.id === 'string' && typeof b.name === 'string')) return false;
+  if (!d.items.every(i => i && typeof i.id === 'string' && typeof i.block === 'string' && typeof i.name === 'string' && Array.isArray(i.days))) return false;
+  return Object.keys(d.checks).every(k => DATE.test(k));
+}
+function normalize(d) {
+  d.placement = d.placement || {}; for (const k of ['ritual', 'cuidado', 'ninho']) d.placement[k] = d.placement[k] || {};
+  for (const i of d.items) { i.links = Array.isArray(i.links) ? i.links : []; i.note = i.note || ''; i.parent = i.parent || null; i.order = Number(i.order) || 0; }
+  d.blocks.forEach((b, n) => { b.window = b.window || ''; b.order = Number.isFinite(b.order) ? b.order : n; });
+  return d;
+}
+
+/* salvar com controle de concorrência: cada mudança vira uma operação que é reaplicada se outro aparelho salvou antes */
+let ops = [], saving = false;
+function change(op) { op(state); ops.push(op); render(); flush(); }
+async function flush() {
+  if (saving || blocked || !ops.length) return;
+  saving = true; status('Salvando…');
+  try {
+    for (let attempt = 0; attempt < 4 && ops.length; attempt++) {
+      const batch = ops.slice(), next = new Date().toISOString();
+      const q = await sb.from(TABLE).update({ data: state, updated_at: next }).eq('user_id', user.id).eq('updated_at', revision).select('updated_at');
+      if (q.error) throw q.error;
+      if (q.data && q.data.length) { revision = q.data[0].updated_at; ops = ops.slice(batch.length); continue; }
+      // outro aparelho salvou: pega a versão nova e reaplica só as mudanças daqui
+      const r = await sb.from(TABLE).select('data,updated_at').eq('user_id', user.id).maybeSingle();
+      if (r.error) throw r.error;
+      if (!r.data || !valid(r.data.data)) { blocked = true; throw new Error('Os dados mudaram em outro aparelho. Recarregue antes de editar.'); }
+      const fresh = normalize(r.data.data); for (const op of ops) op(fresh);
+      state = fresh; revision = r.data.updated_at;
+    }
+    if (ops.length) throw new Error('Os dados mudaram em outro aparelho. Recarregue antes de editar.');
+    status('Salvo');
+  } catch (e) { status('Não salvo: ' + esc(e.message)); }
+  finally { saving = false; if (ops.length && !blocked) setTimeout(flush, 1500); render(); }
+}
+function status(t) { const el = $('status'); if (el) el.innerHTML = t; }
+
+/* ---------- fontes: Ritual ---------- */
+const src = { ritual: { ok: false, err: '', data: null, rev: null }, cuidado: { ok: false, err: '', records: [] }, ninho: { ok: false, err: '', data: null, version: null, home: null } };
+const R = {
+  product: id => src.ritual.data?.products?.find(p => p.id === id),
+  visible(t, d) { const w = wd(d); return t.mode !== 'pending' && ((t.mode === 'optional' && !(t.days || []).length) || (t.days || []).includes(w)) && !!R.product(t.product); },
+  entries(d) {
+    if (!src.ritual.ok) return [];
+    const order = { 'Pré-academia': 0, 'Manhã': 1, 'Noite': 2 };
+    return (src.ritual.data.steps || []).filter(t => R.visible(t, d)).sort((a, b) => (order[a.period] - order[b.period]) || (a.order - b.order)).map(t => {
+      const p = R.product(t.product);
+      return { s: 'ritual', id: t.id, name: p.name, sub: (t.period === 'Manhã' ? 'Pós-academia' : t.period) + (t.note ? ' · ' + t.note : ''), group: t.period, optional: t.mode === 'optional', photo: p.photo || '', done: !!src.ritual.data.checks?.[d]?.[t.id] };
+    });
+  },
+  catalog() { return (src.ritual.data?.steps || []).map(t => ({ s: 'ritual', id: t.id, name: (R.product(t.product)?.name || 'Produto removido'), sub: (t.period === 'Manhã' ? 'Pós-academia' : t.period) + ' · ' + (t.mode === 'optional' ? 'opcional' : daysLabel(t.days || [])) })); },
+  async set(d, e, val) {
+    const id = e.id;
+    for (let a = 0; a < 4; a++) {
+      const r = await sb.from('ritual_state').select('data,updated_at').eq('user_id', user.id).maybeSingle();
+      if (r.error) throw r.error; if (!r.data) throw new Error('Ritual sem dados.');
+      const data = r.data.data; data.checks = data.checks || {}; data.checks[d] = { ...(data.checks[d] || {}), [id]: val };
+      const q = await sb.from('ritual_state').update({ data, updated_at: new Date().toISOString() }).eq('user_id', user.id).eq('updated_at', r.data.updated_at).select('data,updated_at');
+      if (q.error) throw q.error;
+      if (q.data?.length) { src.ritual.data = q.data[0].data; return; }
+    }
+    throw new Error('O Ritual mudou ao mesmo tempo. Tente de novo.');
+  }
+};
+
+/* ---------- fontes: Cuidado (mesmas regras do app Cuidado) ---------- */
+const C = (() => {
+  const areas = ['Pés e calcanhares', 'Coxas', 'Braços e cotovelos', 'Glúteos', 'Meia perna e joelhos', 'Abdômen e colo', 'Costas e ombros'];
+  const dep = ['', 'Axilas', 'Meia perna', '', 'Virilha', 'Coxas', 'Braços'];
+  const GROUPS = ['Ao acordar', 'Após o café da manhã', 'Manhã · Banho', 'Manhã · Fora do banho', 'Após o almoço', 'Antes do banho noturno', 'Noite · Banho', 'Noite · Fora do banho', 'Cuidados personalizados'];
+  const recs = () => src.cuidado.records;
+  const lensMode = () => recs().find(r => r.kind === 'lensprefs')?.data?.mode || 'unknown';
+  function base(d, catalog = false) {
+    const w = new Date(d + 'T12:00:00').getDay(), week = Math.floor((Date.parse(d + 'T12:00:00Z') - Date.parse('2026-11-29T12:00:00Z')) / 604800000);
+    const g = [['Ao acordar', ['Lavar o rosto', 'Raspar a língua', 'Desodorante', 'Higienizar as mãos e colocar as lentes']], ['Após o café da manhã', ['Escovar os dentes']], ['Manhã · Banho', ['Esfoliar: ' + areas[w], 'Óleo no banho: ' + areas[w], ...(dep[w] ? ['Depilar: ' + dep[w]] : [])]], ['Manhã · Fora do banho', ['Desodorante', ...([1, 3, 5].includes(w) ? ['Cotonete apenas na parte externa da orelha'] : []), ...(w === 3 ? ['Depilar o queixo'] : [])]], ['Após o almoço', ['Escovar os dentes', 'Fio dental, se necessário']], ['Antes do banho noturno', ['Higienizar as mãos antes de retirar as lentes de contato', ...(catalog || lensMode() !== 'daily' ? ['Higienizar o estojo das lentes (se reutilizáveis)'] : [])]], ['Noite · Banho', ['Higienizar os pés']], ['Noite · Fora do banho', ['Escovar os dentes', 'Listerine', 'Desodorante']]];
+    if (w === 6) g.push(['Cuidados semanais', ['Limpeza de pele suave', 'Limpar os óculos', 'Limpar escovas e pentes', 'Higienizar cuidadosamente o raspador de língua']]);
+    if (w === 0) g.push(['Cuidados periódicos', ['Manicure', 'Limpar aparelho de depilação', ...(week % 2 === 0 ? ['Pedicure', 'Sobrancelhas'] : [])]]);
+    return g;
+  }
+  const habits = () => recs().filter(r => r.kind === 'habit' && !r.data?.archived);
+  const byToken = s => typeof s === 'string' && s.startsWith('custom:') ? recs().find(r => r.kind === 'habit' && r.id === s.slice(7)) : null;
+  const name = s => byToken(s)?.data?.name || s;
+  function habitDue(h, d) { const p = h.data; if (!p.active || !p.start || d < p.start) return false; const diff = Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(p.start + 'T12:00:00Z')) / 86400000); const w = new Date(d + 'T12:00:00Z').getUTCDay(); const n = Math.max(1, Number(p.interval) || 1); if (p.freq === 'daily') return true; if (p.freq === 'weekly') return (p.days || []).includes(w); if (p.freq === 'interval') return diff % n === 0; if (p.freq === 'monthly') { const [y, m, k] = d.split('-').map(Number), [sy, sm, sk] = p.start.split('-').map(Number), delta = (y - sy) * 12 + m - sm; const end = new Date(Date.UTC(y, m, 0)).getUTCDate(); return delta >= 0 && delta % n === 0 && k === Math.min(sk, end); } return false; }
+  const slot = s => { if (s === 'Higienizar as mãos e colocar as lentes') return 'Higienizar as mãos antes de colocar as lentes de contato'; if (byToken(s)) return s; return s.startsWith('Esfoliar: ') ? 'Esfoliar' : s.startsWith('Óleo no banho: ') ? 'Óleo no banho' : s.startsWith('Depilar: ') ? 'Depilar região' : s; };
+  const oid = (group, s) => group + '|' + slot(s);
+  const hidden = id => (recs().find(r => r.kind === 'originalprefs')?.data?.hidden || []).includes(id);
+  function routines(d, catalog = false) {
+    const g = base(d, catalog).map(([group, items]) => [group, catalog ? items : items.filter(s => !hidden(oid(group, s)))]);
+    for (const h of habits()) { if (!catalog && !habitDue(h, d)) continue; const group = GROUPS.includes(h.data.group) ? h.data.group : 'Cuidados personalizados'; let e = g.find(x => x[0] === group); if (!e) { e = [group, []]; g.push(e); } e[1].push('custom:' + h.id); }
+    return g;
+  }
+  function key(i, s) { if (i === 0 && s === 'Higienizar as mãos e colocar as lentes') return '0-Higienizar as mãos antes de colocar as lentes de contato'; if (byToken(s)) return s; if (i === 1) return '0-Escovar os dentes'; if (i === 5) return 'lens-pre-' + s; if (i === 7 && s === 'Listerine') return '5-Listerine (separado da escovação)'; return (i === 0 ? 0 : i < 5 ? i - 1 : i - 2) + '-' + s; }
+  return {
+    entries(d) {
+      if (!src.cuidado.ok) return [];
+      const out = [];
+      routines(d).forEach(([group, items], i) => items.forEach(s => { const k = key(i, s); out.push({ s: 'cuidado', id: oid(group, s), key: k, name: name(s), sub: group, group, done: recs().some(r => r.kind === 'task' && r.day === d && r.data?.key === k) }); }));
+      return out;
+    },
+    catalog() {
+      const all = new Map();
+      for (let j = 0; j < 14; j++) { const d = addDays('2026-11-29', j); routines(d, true).forEach(([group, items]) => items.forEach(s => { const id = oid(group, s); if (!all.has(id)) all.set(id, { s: 'cuidado', id, name: slot(s) === 'Esfoliar' ? 'Esfoliar (rodízio de áreas)' : slot(s) === 'Óleo no banho' ? 'Óleo no banho (rodízio)' : slot(s) === 'Depilar região' ? 'Depilação (rodízio)' : name(s), sub: group }); })); }
+      return [...all.values()];
+    },
+    async set(d, e, val) {
+      if (val) { const q = await sb.from('cuidado_records').insert({ user_id: user.id, kind: 'task', day: d, data: { key: e.key } }).select('*'); if (q.error) throw q.error; src.cuidado.records.push(...q.data); }
+      else { const ids = recs().filter(r => r.kind === 'task' && r.day === d && r.data?.key === e.key).map(r => r.id); if (ids.length) { const q = await sb.from('cuidado_records').delete().in('id', ids); if (q.error) throw q.error; } src.cuidado.records = recs().filter(r => !ids.includes(r.id)); }
+    }
+  };
+})();
+
+/* ---------- fontes: Ninho (mesmas regras do app Ninho; mostra só as tarefas da Jadi) ---------- */
+const N = (() => {
+  const start = '2026-12-01';
+  const dist = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+  const weekStart = s => addDays(s, -((wd(s) + 6) % 7));
+  const st = () => src.ninho.data;
+  function due(t, s) { if (s < start || t.disabled) return false; const d = parse(s), w = d.getDay(), n = dist(start, s); switch (t.kind) { case 'daily': return true; case 'alt': return n % 2 === 0; case 'weekly': return t.days.includes(w); case 'fortnight': return t.days.includes(w) && Math.floor(dist(weekStart(start), weekStart(s)) / 7) % 2 === 0; case 'monthly': { const m = (d.getFullYear() - 2026) * 12 + d.getMonth() - 11; return m >= 0 && m % t.period === (t.offset || 0) % t.period && t.days.includes(w) && Math.ceil(d.getDate() / 7) === t.week; } case 'laundry': return st().tasks.some(x => x.room === 'Área de serviço' && /^Lavar /.test(x.name) && due(x, s)); case 'manual': return st().manual?.[t.id] === s; default: return false; } }
+  function owner(t, s) { if (t.owner !== 'A') return t.owner; if (t.kind === 'laundry') { const loads = st().tasks.filter(x => x.room === 'Área de serviço' && /^Lavar /.test(x.name) && due(x, s)); const j = loads.filter(x => x.owner === 'J').length, r = loads.filter(x => x.owner === 'R').length; if (j !== r) return j > r ? 'J' : 'R'; } return (dist(start, s) + (t.id % 2)) % 2 === 0 ? 'J' : 'R'; }
+  function entry(t, s) { const k = t.id + '@' + s; return { t, k, day: st().moves?.[k] || s, owner: owner(t, s), done: !!st().done?.[k] }; }
+  function occurrences(s) { const out = []; for (const t of st().tasks) { if (t.disabled) continue; if (due(t, s)) { const e = entry(t, s); if (e.day === s) out.push(e); } for (const [k, v] of Object.entries(st().moves || {})) { if (v !== s) continue; const [id, b] = k.split('@'); if (+id === t.id && b !== s && due(t, b)) out.push(entry(t, b)); } } return out; }
+  const freq = t => t.kind === 'daily' ? 'Diária' : t.kind === 'alt' ? 'Dia sim, dia não' : t.kind === 'weekly' ? (t.days.length === 1 ? 'Semanal' : t.days.length + 'x por semana') : t.kind === 'fortnight' ? 'Quinzenal' : t.kind === 'manual' ? 'Conforme fabricante' : ({ 1: 'Mensal', 2: 'Bimestral', 3: 'Trimestral', 6: 'Semestral', 12: 'Anual' })[t.period] || 'Periódica';
+  return {
+    entries(d) {
+      if (!src.ninho.ok) return [];
+      return occurrences(d).filter(e => e.owner === 'J').map(e => ({ s: 'ninho', id: e.t.id, k: e.k, name: e.t.name, sub: e.t.room + ' · ' + e.t.mins + ' min', morning: e.t.periodOfDay === 'morning', done: e.done }));
+    },
+    catalog() { return (st()?.tasks || []).filter(t => !t.disabled && t.owner !== 'R').map(t => ({ s: 'ninho', id: t.id, name: t.name, sub: t.room + ' · ' + freq(t) + (t.owner === 'A' ? ' · alternada' : '') })); },
+    async set(d, e, val) {
+      for (let a = 0; a < 4; a++) {
+        const r = await sb.from('ninho_state').select('data,version').eq('household_id', src.ninho.home).maybeSingle();
+        if (r.error) throw r.error; if (!r.data) throw new Error('Casa do Ninho não encontrada.');
+        const data = r.data.data; data.done = data.done || {};
+        if (val) data.done[e.k] = today(); else delete data.done[e.k];
+        const q = await sb.from('ninho_state').update({ data, version: Number(r.data.version) + 1 }).eq('household_id', src.ninho.home).eq('version', r.data.version).select('data,version');
+        if (q.error) throw q.error;
+        if (q.data?.length) { src.ninho.data = q.data[0].data; src.ninho.version = q.data[0].version; return; }
+      }
+      throw new Error('O Ninho mudou ao mesmo tempo. Tente de novo.');
+    }
+  };
+})();
+const ADAPTER = { ritual: R, cuidado: C, ninho: N };
+
+async function loadSources() {
+  const jobs = [
+    (async () => { const r = await sb.from('ritual_state').select('data,updated_at').eq('user_id', user.id).maybeSingle(); if (r.error) throw r.error; if (!r.data) throw new Error('Sem dados no Ritual'); src.ritual.data = r.data.data; })().then(() => { src.ritual.ok = true; src.ritual.err = ''; }, e => { src.ritual.ok = false; src.ritual.err = e.message; }),
+    (async () => { const a = []; for (let from = 0; ; from += 1000) { const q = await sb.from('cuidado_records').select('*').eq('user_id', user.id).range(from, from + 999); if (q.error) throw q.error; a.push(...q.data); if (q.data.length < 1000) break; } src.cuidado.records = a; })().then(() => { src.cuidado.ok = true; src.cuidado.err = ''; }, e => { src.cuidado.ok = false; src.cuidado.err = e.message; }),
+    (async () => { const h = await sb.from('ninho_households').select('owner_id,member_id'); if (h.error) throw h.error; const row = (h.data || []).find(x => x.member_id === user.id) || (h.data || [])[0]; if (!row) throw new Error('Nenhuma casa no Ninho'); src.ninho.home = row.owner_id; const q = await sb.from('ninho_state').select('data,version').eq('household_id', row.owner_id).maybeSingle(); if (q.error) throw q.error; if (!q.data || !Array.isArray(q.data.data?.tasks)) throw new Error('Casa sem tarefas'); src.ninho.data = q.data.data; src.ninho.version = q.data.version; })().then(() => { src.ninho.ok = true; src.ninho.err = ''; }, e => { src.ninho.ok = false; src.ninho.err = e.message; })
+  ];
+  await Promise.all(jobs);
+}
+
+/* ---------- montagem do dia ---------- */
+const blocksSorted = () => [...state.blocks].sort((a, b) => a.order - b.order);
+const linkKey = l => l.s + ':' + l.id;
+function plan(d) {
+  const w = wd(d);
+  const sources = [...R.entries(d), ...C.entries(d), ...N.entries(d)];
+  const byKey = new Map(sources.map(e => [linkKey(e), e]));
+  const linked = new Set(state.items.flatMap(i => i.links.map(linkKey)));
+  const checks = state.checks[d] || {};
+  const blocks = blocksSorted().map(b => ({ b, rows: [], extras: [] }));
+  const find = id => blocks.find(x => x.b.id === id) || blocks[blocks.length - 1];
+  const due = state.items.filter(i => i.days.includes(w)).sort((a, b) => a.order - b.order);
+  for (const i of due) {
+    const ent = i.links.map(l => byKey.get(linkKey(l))).filter(Boolean);
+    const done = !!checks[i.id] || (ent.length > 0 && ent.every(e => e.done));
+    const row = { i, ent, done };
+    const bx = blocks.find(x => x.b.id === i.block); if (!bx) continue;
+    if (i.parent) { const p = bx.rows.find(r => r.i.id === i.parent); if (p) { (p.kids = p.kids || []).push(row); continue; } }
+    bx.rows.push(row);
+  }
+  for (const e of sources) {
+    if (linked.has(linkKey(e))) continue;
+    let target;
+    if (e.s === 'ritual') target = state.placement.ritual[e.group];
+    else if (e.s === 'cuidado') target = state.placement.cuidado[e.group] || state.placement.cuidado['Cuidados personalizados'];
+    else target = (w === 0 || w === 6) ? (state.placement.ninho[String(w)] || state.placement.ninho.weekday) : e.morning ? state.placement.ninho.morning : state.placement.ninho.weekday;
+    if (target) find(target).extras.push(e);
+  }
+  for (const x of blocks) {
+    const flat = x.rows.flatMap(r => [r, ...(r.kids || [])]);
+    const req = x.extras.filter(e => !e.optional);
+    x.total = flat.length + req.length; x.done = flat.filter(r => r.done).length + req.filter(e => e.done).length;
+  }
+  return blocks.filter(x => x.rows.length || x.extras.length);
+}
+const startMin = win => { const m = String(win || '').match(/(\d{1,2})\s*h\s*(\d{2})?/); return m ? (+m[1]) * 60 + (+(m[2] || 0)) : null; };
+function currentBlockId(blocks) {
+  if (day !== today()) return null;
+  const now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+  let cur = null; for (const x of blocks) { const s = startMin(x.b.window); if (s !== null && s <= mins) cur = x.b.id; }
+  return cur || blocks.find(x => x.done < x.total)?.b.id || null;
+}
+
+/* ---------- telas ---------- */
+const thumb = e => e.photo ? '<img class="th" src="' + esc(e.photo) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '';
+const chip = (s, t) => '<span class="src ' + s + '">' + esc(t) + '</span>';
+let open = {};
+function rowHtml(r, kid) {
+  const tags = r.ent.map(e => chip(e.s, SRC[e.s] + ' · ' + e.name + (e.done ? ' ✓' : ''))).join('');
+  const k = (r.kids || []).map(x => rowHtml(x, true)).join('');
+  return '<label class="it' + (kid ? ' kid' : '') + (r.done ? ' done' : '') + '"><input type="checkbox" data-item="' + esc(r.i.id) + '"' + (r.done ? ' checked' : '') + '><span class="nm">' + esc(r.i.name) + (r.i.note ? '<small>' + esc(r.i.note) + '</small>' : '') + (tags ? '<span class="tags">' + tags + '</span>' : '') + '</span></label>' + k;
+}
+function extraHtml(e) {
+  return '<label class="it extra' + (e.done ? ' done' : '') + '">' + '<input type="checkbox" data-src="' + e.s + '" data-sid="' + esc(String(e.id)) + '"' + (e.done ? ' checked' : '') + '>' + thumb(e) + '<span class="nm">' + esc(e.name) + '<small>' + chip(e.s, SRC[e.s]) + (e.optional ? ' Opcional · ' : ' ') + esc(e.sub) + '</small></span></label>';
+}
+function viewToday() {
+  const blocks = plan(day), cur = currentBlockId(blocks);
+  const total = blocks.reduce((n, x) => n + x.total, 0), done = blocks.reduce((n, x) => n + x.done, 0);
+  const warn = ['ritual', 'cuidado', 'ninho'].filter(s => !src[s].ok).map(s => SRC[s] + ': ' + esc(src[s].err || 'não carregou')).join(' · ');
+  let h = '<div class="hero"><div class="daynav"><button data-a="prev" aria-label="Dia anterior">‹</button><div><b>' + esc(longDate(day)) + '</b><small>' + (day === today() ? 'Hoje' : '<button class="link" data-a="today">Voltar para hoje</button>') + '</small></div><button data-a="next" aria-label="Próximo dia">›</button></div>' +
+    '<div class="big">' + done + ' de ' + total + '</div><div class="bar"><i style="width:' + (total ? 100 * done / total : 0) + '%"></i></div>' + (warn ? '<p class="warn">Não consegui ler: ' + warn + '</p>' : '') + '</div>';
+  if (!blocks.length) h += '<p class="empty">Nada planejado para este dia.</p>';
+  for (const x of blocks) {
+    const isOpen = open[day + x.b.id] ?? (x.b.id === cur || (cur === null && x.done < x.total));
+    h += '<details class="block' + (x.b.id === cur ? ' now' : '') + (x.total && x.done === x.total ? ' full' : '') + '" data-block="' + esc(x.b.id) + '"' + (isOpen ? ' open' : '') + '><summary><span class="bt">' + esc(x.b.name) + (x.b.id === cur ? ' <em>agora</em>' : '') + '<small>' + esc(x.b.window) + '</small></span><span class="cnt">' + x.done + '/' + x.total + '</span></summary><div class="bar thin"><i style="width:' + (x.total ? 100 * x.done / x.total : 0) + '%"></i></div>' +
+      x.rows.map(r => rowHtml(r)).join('') +
+      (x.extras.length ? '<div class="sub">Também hoje, dos seus apps</div>' + x.extras.map(extraHtml).join('') : '') + '</details>';
+  }
+  return h;
+}
+function viewRoutine() {
+  let h = '<div class="row"><h2 class="grow">Sua rotina</h2><button data-a="newblock">+ Bloco</button></div><p class="muted">A ordem e os dias vêm da sua checklist diária do Todoist. Toque num item para mudar nome, dias, ordem ou vínculo com Ritual, Cuidado e Ninho.</p>';
+  for (const b of blocksSorted()) {
+    const items = state.items.filter(i => i.block === b.id).sort((a, c) => a.order - c.order);
+    const tops = items.filter(i => !i.parent);
+    h += '<section class="card"><div class="row"><h3 class="grow">' + esc(b.name) + '<small>' + esc(b.window) + ' · ' + items.length + ' itens</small></h3><button data-a="editblock" data-id="' + esc(b.id) + '">Editar</button><button data-a="newitem" data-id="' + esc(b.id) + '">+ Item</button></div>' +
+      (tops.map(i => [i, ...items.filter(k => k.parent === i.id)]).flat().map(i => '<button class="line' + (i.parent ? ' kid' : '') + '" data-a="edititem" data-id="' + esc(i.id) + '"><span>' + esc(i.name) + '<small>' + esc(daysLabel(i.days)) + (i.links.length ? ' · ' + i.links.map(l => SRC[l.s]).join(', ') : '') + '</small></span><span>›</span></button>').join('') || '<p class="muted">Bloco vazio. Itens do Ritual, Cuidado e Ninho podem aparecer aqui conforme o dia.</p>') + '</section>';
+  }
+  h += '<section class="card"><h3>Atualizar a partir do Todoist</h3><p class="muted">No Todoist, abra o subprojeto (ex.: “Acordar 🌞”) → ⋯ → Exportar como CSV. Depois escolha o bloco e o arquivo aqui. A ordem e os dias são substituídos; vínculos de itens com o mesmo nome são mantidos.</p><label>Bloco<select id="csvblock">' + blocksSorted().map(b => '<option value="' + esc(b.id) + '">' + esc(b.name) + '</option>').join('') + '<option value="__new">Novo bloco (nome do arquivo)</option></select></label><input type="file" id="csvfile" accept=".csv,text/csv"><small id="csvmsg"></small></section>';
+  h += '<section class="card"><h3>Backup</h3><div class="row"><button data-a="export">Exportar backup</button><button data-a="import">Importar backup</button><input type="file" id="importfile" accept="application/json,.json" hidden></div></section>';
+  return h;
+}
+function viewSources() {
+  const blockOpts = v => '<option value="">Não mostrar</option>' + blocksSorted().map(b => '<option value="' + esc(b.id) + '"' + (b.id === v ? ' selected' : '') + '>' + esc(b.name) + '</option>').join('');
+  const sel = (s, k, label) => '<label>' + esc(label) + '<select data-place="' + s + '" data-key="' + esc(k) + '">' + blockOpts(state.placement[s][k]) + '</select></label>';
+  const card = (s, desc, body) => '<section class="card"><div class="row"><h3 class="grow">' + SRC[s] + '</h3>' + (src[s].ok ? '<span class="ok">Conectado</span>' : '<span class="bad">' + esc(src[s].err || 'Sem conexão') + '</span>') + '</div><p class="muted">' + desc + '</p>' + body + '<p><a href="' + SRC_URL[s] + '" target="_blank" rel="noopener">Abrir o ' + SRC[s] + '</a></p></section>';
+  const cuidadoGroups = ['Ao acordar', 'Após o café da manhã', 'Manhã · Banho', 'Manhã · Fora do banho', 'Após o almoço', 'Antes do banho noturno', 'Noite · Banho', 'Noite · Fora do banho', 'Cuidados semanais', 'Cuidados periódicos', 'Cuidados personalizados'];
+  return '<h2>De onde vêm as informações</h2><p class="muted">O Compasso lê as etapas do Ritual, os cuidados do Cuidado e as suas tarefas da casa no Ninho. Ao marcar aqui, a marcação também vai para o app de origem. O que já está vinculado a um item da rotina aparece junto dele; o resto entra no bloco escolhido abaixo.</p>' +
+    card('ritual', 'Etapas de pele, corpo e cabelo, com produto e foto.', sel('ritual', 'Pré-academia', 'Pré-academia') + sel('ritual', 'Manhã', 'Pós-academia') + sel('ritual', 'Noite', 'Noite')) +
+    card('cuidado', 'Higiene, lentes, rodízio de esfoliação e depilação, cuidados semanais e periódicos.', cuidadoGroups.map(g => sel('cuidado', g, g)).join('')) +
+    card('ninho', 'Só as tarefas da casa que ficam com você (Jadi) no dia.', sel('ninho', 'morning', 'Tarefas da manhã (☀)') + sel('ninho', 'weekday', 'Demais tarefas, seg. a sex.') + sel('ninho', '6', 'Sábado') + sel('ninho', '0', 'Domingo')) +
+    '<p><button data-a="reload">Recarregar dados dos apps</button></p>';
+}
+function viewHistory() {
+  let h = '<h2>Últimos 21 dias</h2><p class="muted">Quanto da rotina foi concluído em cada dia, contando o que foi marcado aqui e nos apps de origem.</p><section class="card">';
+  for (let k = 0; k < 21; k++) {
+    const d = addDays(today(), -k), bl = plan(d), t = bl.reduce((n, x) => n + x.total, 0), dn = bl.reduce((n, x) => n + x.done, 0), p = t ? Math.round(100 * dn / t) : 0;
+    h += '<button class="hist" data-a="goto" data-id="' + d + '"><span>' + esc(short(d)) + '</span><span class="bar"><i style="width:' + p + '%"></i></span><b>' + p + '%</b></button>';
+  }
+  return h + '</section>';
+}
+function render() {
+  if (!user || !state) return;
+  $('nav').innerHTML = ['Hoje', 'Rotina', 'Apps', 'Histórico'].map(t => '<button data-tab="' + t + '" class="' + (tab === t ? 'on' : '') + '">' + t + '</button>').join('');
+  const keep = window.scrollY, el = $('content');
+  el.innerHTML = tab === 'Hoje' ? viewToday() : tab === 'Rotina' ? viewRoutine() : tab === 'Apps' ? viewSources() : viewHistory();
+  window.scrollTo(0, keep);
+}
+
+/* ---------- marcar ---------- */
+let busy = 0;
+async function writeSource(e, val) {
+  const a = ADAPTER[e.s];
+  e.done = val;
+  try { await a.set(day, e, val); }
+  catch (err) { alert('Não consegui marcar no ' + SRC[e.s] + ': ' + err.message); await loadSources(); }
+}
+async function toggleItem(id, val) {
+  const d = day, it = state.items.find(i => i.id === id); if (!it) return;
+  const ent = plan(d).flatMap(x => x.rows.flatMap(r => [r, ...(r.kids || [])])).find(r => r.i.id === id)?.ent || [];
+  change(s => { s.checks[d] = s.checks[d] || {}; if (val) s.checks[d][id] = true; else { delete s.checks[d][id]; if (!Object.keys(s.checks[d]).length) delete s.checks[d]; } });
+  busy++; status('Marcando nos apps…');
+  for (const e of ent) if (e.done !== val) await writeSource(e, val);
+  busy--; render(); if (!busy && !saving) status('Salvo');
+}
+async function toggleExtra(s, sid, val) {
+  const e = plan(day).flatMap(x => x.extras).find(x => x.s === s && String(x.id) === sid); if (!e) return;
+  busy++; status('Marcando no ' + SRC[s] + '…'); render();
+  await writeSource(e, val);
+  busy--; render(); status(val ? 'Marcado no ' + SRC[s] : 'Desmarcado no ' + SRC[s]);
+}
+
+/* ---------- diálogos ---------- */
+const modal = $('modal');
+function dialog(title, body, onSave, onDelete) {
+  modal.innerHTML = '<form id="dlg" method="dialog"><h2>' + esc(title) + '</h2>' + body + '<p class="err" id="dlgerr"></p><div class="row end">' + (onDelete ? '<button type="button" id="dlgdel" class="danger">Excluir</button><span class="grow"></span>' : '') + '<button type="button" id="dlgcancel">Cancelar</button><button class="primary">Salvar</button></div></form>';
+  $('dlgcancel').onclick = () => modal.close();
+  if (onDelete) $('dlgdel').onclick = () => { if (confirm('Excluir?')) { onDelete(); modal.close(); } };
+  $('dlg').onsubmit = e => { e.preventDefault(); try { onSave(new FormData(e.target)); modal.close(); } catch (err) { $('dlgerr').textContent = err.message; } };
+  modal.showModal();
+}
+const daysField = sel => '<fieldset class="days"><legend>Dias</legend>' + WEEK_ORDER.map(d => '<label><input type="checkbox" name="day" value="' + d + '"' + (sel.includes(d) ? ' checked' : '') + '>' + WD[d] + '</label>').join('') + '<span class="quick"><button type="button" data-q="0,1,2,3,4,5,6">Todo dia</button><button type="button" data-q="1,2,3,4,5">Dias úteis</button></span></fieldset>';
+function linkPicker(links) {
+  const has = l => links.some(x => x.s === l.s && String(x.id) === String(l.id));
+  const all = [...(src.ritual.ok ? R.catalog() : []), ...(src.cuidado.ok ? C.catalog() : []), ...(src.ninho.ok ? N.catalog() : [])];
+  // vínculos de itens que sumiram do app de origem continuam salvos e visíveis
+  for (const l of links) if (!all.some(x => x.s === l.s && String(x.id) === String(l.id))) all.push({ s: l.s, id: l.id, name: String(l.id), sub: 'não encontrado no ' + SRC[l.s] });
+  return '<fieldset><legend>Vínculos com seus apps</legend><input id="linkfilter" placeholder="Buscar (ex.: protetor, lentes, louça)"><div class="picker">' + ['ritual', 'cuidado', 'ninho'].map(s => '<div class="pg"><b>' + SRC[s] + '</b>' + all.filter(x => x.s === s).map(x => '<label class="pk' + (has(x) ? ' sel' : '') + '"><input type="checkbox" name="link" value="' + esc(x.s + '\u0001' + x.id) + '"' + (has(x) ? ' checked' : '') + '><span>' + esc(x.name) + '<small>' + esc(x.sub) + '</small></span></label>').join('') + '</div>').join('') + '</div></fieldset>';
+}
+function itemDialog(it, blockId) {
+  const isNew = !it; it = it || { id: uid(), block: blockId, name: '', note: '', days: [0, 1, 2, 3, 4, 5, 6], order: Math.max(-1, ...state.items.filter(i => i.block === blockId).map(i => i.order)) + 1, parent: null, links: [] };
+  const tops = state.items.filter(i => i.block === it.block && !i.parent && i.id !== it.id).sort((a, b) => a.order - b.order);
+  dialog(isNew ? 'Novo item' : 'Editar item',
+    '<label>Nome<input name="name" required maxlength="160" value="' + esc(it.name) + '"></label><label>Observação<input name="note" maxlength="300" value="' + esc(it.note) + '"></label>' +
+    '<label>Bloco<select name="block">' + blocksSorted().map(b => '<option value="' + esc(b.id) + '"' + (b.id === it.block ? ' selected' : '') + '>' + esc(b.name) + '</option>').join('') + '</select></label>' +
+    '<label>Dentro de<select name="parent"><option value="">— item principal —</option>' + tops.map(i => '<option value="' + esc(i.id) + '"' + (i.id === it.parent ? ' selected' : '') + '>' + esc(i.name) + '</option>').join('') + '</select></label>' +
+    '<label>Posição no bloco<input name="order" type="number" step="0.5" value="' + it.order + '"></label>' + daysField(it.days) + linkPicker(it.links),
+    f => {
+      const name = String(f.get('name')).trim(); if (!name) throw new Error('Dê um nome ao item.');
+      const days = f.getAll('day').map(Number); if (!days.length) throw new Error('Escolha pelo menos um dia.');
+      const links = f.getAll('link').map(v => { const [s, id] = String(v).split('\u0001'); return { s, id: s === 'ninho' ? Number(id) : id }; });
+      const block = String(f.get('block')), parent = block === it.block ? (f.get('parent') || null) : null;
+      const upd = { name, note: String(f.get('note')).trim(), block, parent, order: Number(f.get('order')) || 0, days, links };
+      const id = it.id;
+      change(s => { const x = s.items.find(i => i.id === id); if (x) Object.assign(x, upd); else s.items.push({ id, ...upd }); });
+    },
+    isNew ? null : () => { const id = it.id; change(s => { s.items = s.items.filter(i => i.id !== id).map(i => i.parent === id ? { ...i, parent: null } : i); }); });
+  modal.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const q = b.dataset.q.split(',').map(Number); modal.querySelectorAll('input[name=day]').forEach(c => c.checked = q.includes(+c.value)); });
+  $('linkfilter').oninput = e => { const t = e.target.value.toLowerCase(); modal.querySelectorAll('.pk').forEach(l => l.hidden = t && !l.textContent.toLowerCase().includes(t) && !l.querySelector('input').checked); };
+  modal.querySelectorAll('.pk input').forEach(c => c.onchange = () => c.closest('.pk').classList.toggle('sel', c.checked));
+}
+function blockDialog(b) {
+  const isNew = !b; b = b || { id: uid(), name: '', window: '', order: Math.max(-1, ...state.blocks.map(x => x.order)) + 1 };
+  dialog(isNew ? 'Novo bloco' : 'Editar bloco',
+    '<label>Nome<input name="name" required maxlength="80" value="' + esc(b.name) + '"></label><label>Horário<input name="window" maxlength="60" placeholder="ex.: 6h40 - 7h20" value="' + esc(b.window) + '"></label><label>Ordem no dia<input name="order" type="number" step="0.5" value="' + b.order + '"></label>',
+    f => { const name = String(f.get('name')).trim(); if (!name) throw new Error('Dê um nome ao bloco.'); const upd = { name, window: String(f.get('window')).trim(), order: Number(f.get('order')) || 0 }, id = b.id; change(s => { const x = s.blocks.find(k => k.id === id); if (x) Object.assign(x, upd); else s.blocks.push({ id, ...upd }); }); },
+    isNew ? null : () => { if (state.items.some(i => i.block === b.id)) { alert('Mova ou exclua os itens do bloco antes.'); return; } const id = b.id; change(s => { s.blocks = s.blocks.filter(k => k.id !== id); }); });
+}
+
+/* ---------- importar CSV do Todoist ---------- */
+function parseCsv(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) { const c = text[i]; if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; } else if (c === '"') q = true; else if (c === ',') { row.push(cur); cur = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; } else cur += c; }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+const DAYNAMES = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, domingo: 0, segunda: 1, 'terça': 2, terca: 2, quarta: 3, quinta: 4, sexta: 5, 'sábado': 6, sabado: 6 };
+function recurDays(s) {
+  s = String(s || '').toLowerCase().replace(/-feira/g, '');
+  if (/every day|todo dia(?! útil)|todos os dias|daily/.test(s) && !/útil|weekday/.test(s)) return [0, 1, 2, 3, 4, 5, 6];
+  if (/weekday|dia útil|dias úteis|workday/.test(s)) return [1, 2, 3, 4, 5];
+  if (/weekend|fim de semana/.test(s)) return [0, 6];
+  const d = [...new Set(Object.entries(DAYNAMES).filter(([k]) => new RegExp('\\b' + k + '\\b').test(s)).map(([, v]) => v))].sort();
+  return d.length ? d : null;
+}
+async function importCsv(file, blockSel) {
+  const rows = parseCsv(await file.text()); const head = rows.shift() || [];
+  const col = n => head.indexOf(n); const T = col('TYPE'), CT = col('CONTENT'), DS = col('DESCRIPTION'), IN = col('INDENT'), DT = col('DATE');
+  if (T < 0 || CT < 0 || DT < 0) throw new Error('Este arquivo não parece um CSV exportado do Todoist.');
+  const meta = rows.find(r => r[T] === 'meta'); const tasks = rows.filter(r => r[T] === 'task' && r[CT]);
+  if (!tasks.length) throw new Error('Nenhuma tarefa no arquivo.');
+  const blockId = blockSel === '__new' ? uid() : blockSel, blockName = file.name.replace(/\.csv$/i, '');
+  const old = state.items.filter(i => i.block === blockId); let parent = null, skipped = 0;
+  const items = tasks.map((r, n) => {
+    const days = recurDays(r[DT]); if (!days) skipped++;
+    const name = r[CT].trim(), id = old.find(o => o.name === name)?.id || uid(), sub = Number(r[IN]) > 1;
+    const it = { id, block: blockId, name, note: (r[DS] || '').trim(), days: days || [0, 1, 2, 3, 4, 5, 6], order: n, parent: sub ? parent : null, links: old.find(o => o.name === name)?.links || [] };
+    if (!sub) parent = id; return it;
+  });
+  const win = meta && DS >= 0 ? (meta[DS] || '').trim() : '';
+  change(s => {
+    if (!s.blocks.some(b => b.id === blockId)) s.blocks.push({ id: blockId, name: blockName, window: win, order: Math.max(-1, ...s.blocks.map(b => b.order)) + 1 });
+    else if (win) s.blocks.find(b => b.id === blockId).window = win;
+    s.items = s.items.filter(i => i.block !== blockId).concat(items);
+  });
+  return items.length + ' itens importados.' + (skipped ? ' ' + skipped + ' sem repetição reconhecida ficaram como “todo dia”.' : '');
+}
+
+/* ---------- eventos ---------- */
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; window.scrollTo(0, 0); render(); return; }
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a, id = b.dataset.id;
+  if (a === 'prev') { day = addDays(day, -1); render(); }
+  else if (a === 'next') { day = addDays(day, 1); render(); }
+  else if (a === 'today') { day = today(); render(); }
+  else if (a === 'goto') { day = id; tab = 'Hoje'; window.scrollTo(0, 0); render(); }
+  else if (a === 'newitem') itemDialog(null, id);
+  else if (a === 'edititem') itemDialog(state.items.find(i => i.id === id));
+  else if (a === 'newblock') blockDialog(null);
+  else if (a === 'editblock') blockDialog(state.blocks.find(x => x.id === id));
+  else if (a === 'reload') { status('Recarregando…'); loadSources().then(() => { render(); status('Dados dos apps atualizados'); }); }
+  else if (a === 'export') { const blob = new Blob([JSON.stringify({ app: 'compasso', exported: new Date().toISOString(), data: state }, null, 2)], { type: 'application/json' }); const l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = 'compasso-backup-' + today() + '.json'; l.click(); }
+  else if (a === 'import') $('importfile').click();
+});
+document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details.block')) open[day + d.dataset.block] = d.open; }, true);
+document.addEventListener('change', async e => {
+  const el = e.target;
+  if (el.dataset.item) toggleItem(el.dataset.item, el.checked);
+  else if (el.dataset.src) toggleExtra(el.dataset.src, el.dataset.sid, el.checked);
+  else if (el.dataset.place) { const s = el.dataset.place, k = el.dataset.key, v = el.value; change(st => { if (v) st.placement[s][k] = v; else delete st.placement[s][k]; }); }
+  else if (el.id === 'csvfile' && el.files[0]) { try { $('csvmsg').textContent = await importCsv(el.files[0], $('csvblock').value); } catch (err) { $('csvmsg').textContent = err.message; } }
+  else if (el.id === 'importfile' && el.files[0]) {
+    try { const j = JSON.parse(await el.files[0].text()); const d = j && j.app === 'compasso' ? j.data : j; if (!valid(d)) throw new Error('Arquivo incompatível com o Compasso. Nada foi alterado.'); if (!confirm('Substituir toda a rotina pelo backup?')) return; const fresh = normalize(clone(d)); change(s => { Object.keys(s).forEach(k => delete s[k]); Object.assign(s, clone(fresh)); }); alert('Backup importado.'); }
+    catch (err) { alert(err.message); } finally { el.value = ''; }
+  }
+});
+
+/* ---------- login ---------- */
+$('loginform').onsubmit = async e => {
+  e.preventDefault(); $('loginmsg').textContent = 'Entrando…';
+  try { const { data, error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value }); if (error) throw error; $('loginmsg').textContent = ''; await load(data.user); }
+  catch (err) { $('loginmsg').textContent = /invalid login/i.test(err.message) ? 'E-mail ou senha incorretos. Use a mesma conta dos seus outros apps.' : err.message; }
+};
+$('signup').onclick = async () => {
+  if (!$('loginform').reportValidity()) return;
+  try { const { data, error } = await sb.auth.signUp({ email: $('email').value.trim(), password: $('password').value, options: { emailRedirectTo: location.origin + location.pathname } }); if (error) throw error; if (data.session) await load(data.user); else $('loginmsg').textContent = 'Confira seu e-mail para confirmar a conta.'; }
+  catch (err) { $('loginmsg').textContent = err.message; }
+};
+$('google').onclick = async () => { try { const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } }); if (error) throw error; } catch (err) { $('loginmsg').textContent = err.message; } };
+$('logout').onclick = async () => {
+  if (saving || ops.length) { alert('Aguarde terminar de salvar.'); return; }
+  if (AUTH_KEY !== OWN_KEY) { if (!confirm('Sair do Compasso? Você continua conectada nos outros apps.')) return; localStorage.setItem('compasso-no-share', '1'); location.reload(); return; }
+  await sb.auth.signOut(); location.reload();
+};
+
+async function load(u) {
+  if (user) return; user = u;
+  $('login').hidden = true; $('app').hidden = false; status('Carregando…');
+  try {
+    const q = await sb.from(TABLE).select('data,updated_at').eq('user_id', u.id).maybeSingle();
+    if (q.error) throw q.error;
+    if (q.data) {
+      if (!valid(q.data.data)) { blocked = true; throw new Error('Os dados salvos não estão no formato esperado. Nada foi alterado.'); }
+      state = normalize(q.data.data); revision = q.data.updated_at;
+    } else {
+      const ins = await sb.from(TABLE).insert({ user_id: u.id, data: empty() }).select('data,updated_at').single();
+      if (ins.error) throw ins.error; state = normalize(ins.data.data); revision = ins.data.updated_at; tab = 'Rotina';
+    }
+    render(); await loadSources(); render(); status('');
+  } catch (e) { state = state || normalize(empty()); render(); status('Erro: ' + esc(e.message)); }
+}
+async function refresh() {
+  if (!user || saving || ops.length || busy || modal.open) return;
+  const q = await sb.from(TABLE).select('data,updated_at').eq('user_id', user.id).maybeSingle();
+  if (!q.error && q.data && q.data.updated_at !== revision && valid(q.data.data)) { state = normalize(q.data.data); revision = q.data.updated_at; }
+  await loadSources(); render();
+}
+let lastToday = today();
+document.addEventListener('visibilitychange', () => { if (document.hidden || !user) return; const t = today(); if (t !== lastToday) { if (day === lastToday) day = t; lastToday = t; } refresh(); });
+(async () => {
+  if (!sb) { $('login').hidden = false; $('loginmsg').textContent = 'Não foi possível carregar o Supabase. Confira sua conexão.'; return; }
+  sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && session?.user && !user) load(session.user); });
+  const { data } = await sb.auth.getSession();
+  if (data.session?.user) await load(data.session.user); else $('login').hidden = false;
+})();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
