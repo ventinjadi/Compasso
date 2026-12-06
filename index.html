@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#3f4b3b">
-<meta name="compasso-version" content="10">
+<meta name="theme-color" content="#f8f3e7">
+<meta name="compasso-version" content="11">
 <title>Compasso · Rotinas</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <style>
-:root{--bg:#f3eee4;--card:#fffdf8;--ink:#2e2a24;--muted:#756c60;--line:#e3dccd;--green:#3f4b3b;--accent:#b8683f;--soft:#efe5d4;--ok:#5f7d4e;--ritual:#6b5b8c;--cuidado:#3f6a78;--ninho:#9a6a2f}
+:root{--bg:#f8f3e7;--card:#fffaf1;--ink:#252421;--muted:#655f57;--line:#ded7c9;--green:#282725;--accent:#82556c;--soft:#f0eade;--ok:#7fa45a;--rose:#f2c2db;--peach:#f7c8ab;--yellow:#f7dc83;--sage:#c2d3a3;--blue:#bdd9f4;--charcoal:#282725;--danger:#a33e42}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:600;margin:.2em 0 .4em}
@@ -109,6 +109,38 @@ legend{font-size:13px;color:var(--muted);padding:0 4px}
 .picopts{flex:1}.picopts label.inline{margin:6px 0}.emoji-in{width:80px!important;padding:4px 6px;font-size:18px;text-align:center;margin:0}
 .filebtn{display:inline-block;margin:4px 0;padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px;cursor:pointer}
 .num{display:inline-block;min-width:22px;margin-right:6px;padding:0 5px;border-radius:7px;background:var(--soft);color:var(--muted);font-size:11px;font-weight:600;text-align:center;vertical-align:1px}.it.kid .num{min-width:28px}
+/* ---- paleta Vitrola ---- */
+body{background:radial-gradient(ellipse at 15% -10%,#f8e9dc 0,transparent 40%),var(--bg) fixed}
+button.primary{background:var(--rose);border-color:var(--rose);color:#30242a;font-weight:600}
+.hero{background:linear-gradient(125deg,#f8df83,#fffaf1 72%);border:1px solid #f0ce67;color:var(--ink)}
+.hero .daynav small{color:var(--muted)}
+.hero .daynav button{background:#fffaf1cc;border-color:#ead9a6;color:var(--ink)}
+.hero .daynav button.today{background:var(--charcoal);border-color:var(--charcoal);color:#fff}
+.hero .bar{background:#ffffffa8;border:1px solid #efe1b6}.hero .bar i{background:var(--ok)}.hero .bar i.x{background:var(--peach)}
+.hero .stats{color:var(--muted)}.hero .stats b{color:var(--ink)}
+.bar.thin i.x,.hist .bar i.x{background:var(--peach)}
+details.block{border-color:#e2dbcf;border-left:6px solid var(--rose)}
+details.block:nth-of-type(5n+2){border-left-color:var(--peach)}details.block:nth-of-type(5n+3){border-left-color:var(--yellow)}details.block:nth-of-type(5n+4){border-left-color:var(--sage)}details.block:nth-of-type(5n+5){border-left-color:var(--blue)}
+details.block.now{border:2px solid var(--accent);border-left-width:6px}
+.bt em{background:var(--rose);color:#30242a}
+details.block.full summary .cnt{background:var(--sage);color:#2f3a22}
+details.block.reg summary .cnt{background:var(--peach);color:#4a2f1c}
+.ck{border-color:#c9bfae}.it.done .ck{background:var(--ok);border-color:var(--ok)}
+.it.skip .xb{background:var(--danger);border-color:var(--danger)}.why,.cnt s{color:var(--danger)!important}
+.src{color:#30242a;font-weight:600}
+.src.rotina{background:var(--soft);color:var(--muted)}.src.ritual{background:var(--rose);color:#5b3348}.src.cuidado{background:var(--blue);color:#24405a}.src.ninho{background:var(--yellow);color:#5a4310}
+.th{background:#fff;border-color:#e2dbcf}.th.emo{background:#fdf3e6}
+.it.kid{background:#fcf6ec}.it.extra{background:#fdf7ef}
+.num{background:var(--yellow);color:#5a4310}
+nav#nav{background:transparent;border-top:0;backdrop-filter:none;padding-top:6px}
+nav#nav::before{content:"";position:absolute;inset:4px max(8px,calc(50% - 362px)) calc(4px + env(safe-area-inset-bottom));background:var(--charcoal);border-radius:16px;z-index:-1}
+nav#nav{z-index:5}nav#nav button{background:transparent;border:0;color:#cfc7b8;font-weight:600}nav#nav button.on{background:var(--rose);color:#30242a}
+.chips button.on{background:var(--rose);border-color:var(--rose);color:#30242a}
+.vline.on{border-color:var(--accent);background:#fbeaf3}.vline b{color:var(--accent)}
+.rs:has(input:checked){border-color:var(--accent);background:#fbeaf3}
+.stat,.card.versions{background:var(--card)}
+.who.J{background:var(--rose)}.who.R{background:var(--blue)}
+.ok{color:#4f7a33}.late{color:#9a5a1c}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -131,6 +163,6 @@ legend{font-size:13px;color:var(--muted);padding:0 4px}
   <nav id="nav"></nav>
 </div>
 <dialog id="modal"></dialog>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
