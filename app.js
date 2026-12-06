@@ -40,21 +40,37 @@ const daysLabel = d => { const s = [...d].sort().join(','); if (s === '0,1,2,3,4
 
 /* ---------- estado do Compasso ---------- */
 let user = null, state = null, revision = null, day = today(), tab = 'Hoje', blocked = false;
-const empty = () => ({ v: 1, blocks: [], items: [], checks: {}, pos: {}, placement: { ritual: {}, cuidado: {}, ninho: {} } });
+// A rotina é guardada em versões: cada versão vale a partir de uma data, e os dias anteriores continuam com a rotina da época.
+const FIRST_DAY = '2026-12-01';
+const empty = () => ({ v: 2, versions: [{ id: 'v1', from: FIRST_DAY, name: '', blocks: [], items: [], pos: {} }], checks: {}, housePos: {}, placement: { ritual: {}, cuidado: {}, ninho: {} } });
+function validVersion(v) {
+  return v && typeof v.id === 'string' && DATE.test(v.from) && Array.isArray(v.blocks) && Array.isArray(v.items) &&
+    v.blocks.every(b => b && typeof b.id === 'string' && typeof b.name === 'string') &&
+    v.items.every(i => i && typeof i.id === 'string' && typeof i.block === 'string' && typeof i.name === 'string' && Array.isArray(i.days));
+}
 function valid(d) {
-  if (!d || typeof d !== 'object' || !Array.isArray(d.blocks) || !Array.isArray(d.items) || typeof d.checks !== 'object' || !d.checks) return false;
-  if (!d.blocks.every(b => b && typeof b.id === 'string' && typeof b.name === 'string')) return false;
-  if (!d.items.every(i => i && typeof i.id === 'string' && typeof i.block === 'string' && typeof i.name === 'string' && Array.isArray(i.days))) return false;
-  return Object.keys(d.checks).every(k => DATE.test(k));
+  if (!d || typeof d !== 'object' || typeof d.checks !== 'object' || !d.checks || !Object.keys(d.checks).every(k => DATE.test(k))) return false;
+  if (Array.isArray(d.versions)) return d.versions.length > 0 && d.versions.every(validVersion);
+  return validVersion({ id: 'v1', from: FIRST_DAY, blocks: d.blocks, items: d.items }); // formato antigo, sem versões
 }
 function normalize(d) {
-  d.pos = d.pos && typeof d.pos === 'object' ? d.pos : {};
+  if (!Array.isArray(d.versions)) { d.versions = [{ id: 'v1', from: FIRST_DAY, name: '', blocks: d.blocks, items: d.items, pos: d.pos || {} }]; delete d.blocks; delete d.items; delete d.pos; d.v = 2; }
+  d.versions.sort((a, b) => a.from.localeCompare(b.from));
   d.housePos = d.housePos && typeof d.housePos === 'object' ? d.housePos : {};
   d.placement = d.placement || {}; for (const k of ['ritual', 'cuidado', 'ninho']) d.placement[k] = d.placement[k] || {};
-  for (const i of d.items) { i.links = Array.isArray(i.links) ? i.links : []; i.note = i.note || ''; i.parent = i.parent || null; i.order = Number(i.order) || 0; }
-  d.blocks.forEach((b, n) => { b.window = b.window || ''; b.order = Number.isFinite(b.order) ? b.order : n; });
+  for (const v of d.versions) {
+    v.name = v.name || ''; v.pos = v.pos && typeof v.pos === 'object' ? v.pos : {};
+    for (const i of v.items) { i.links = Array.isArray(i.links) ? i.links : []; i.note = i.note || ''; i.parent = i.parent || null; i.order = Number(i.order) || 0; }
+    v.blocks.forEach((b, n) => { b.window = b.window || ''; b.order = Number.isFinite(b.order) ? b.order : n; });
+  }
   return d;
 }
+// versão em vigor numa data; a versão que está sendo editada na aba Rotina
+const ver = (d, st = state) => { let v = st.versions[0]; for (const x of st.versions) if (x.from <= d) v = x; return v; };
+let editVid = null;
+const ed = () => state.versions.find(v => v.id === editVid) || ver(today());
+const vOf = (st, id) => st.versions.find(v => v.id === id);
+const fmtDay = s => parse(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
 /* salvar com controle de concorrência: cada mudança vira uma operação que é reaplicada se outro aparelho salvou antes */
 let ops = [], saving = false;
@@ -92,10 +108,10 @@ const R = {
     const order = { 'Pré-academia': 0, 'Manhã': 1, 'Noite': 2 };
     return (src.ritual.data.steps || []).filter(t => R.visible(t, d)).sort((a, b) => (order[a.period] - order[b.period]) || (a.order - b.order)).map(t => {
       const p = R.product(t.product);
-      return { s: 'ritual', id: t.id, name: p.name, sub: (t.period === 'Manhã' ? 'Pós-academia' : t.period) + (t.note ? ' · ' + t.note : ''), group: t.period, optional: t.mode === 'optional', photo: p.photo || '', done: !!src.ritual.data.checks?.[d]?.[t.id] };
+      return { s: 'ritual', id: t.id, etq: p.etiquetaId || '', name: p.name, sub: (t.period === 'Manhã' ? 'Pós-academia' : t.period) + (t.note ? ' · ' + t.note : ''), group: t.period, optional: t.mode === 'optional', photo: p.photo || '', done: !!src.ritual.data.checks?.[d]?.[t.id] };
     });
   },
-  catalog() { return (src.ritual.data?.steps || []).map(t => ({ s: 'ritual', id: t.id, photo: R.product(t.product)?.photo || '', name: (R.product(t.product)?.name || 'Produto removido'), sub: (t.period === 'Manhã' ? 'Pós-academia' : t.period) + ' · ' + (t.mode === 'optional' ? 'opcional' : daysLabel(t.days || [])) })); },
+  catalog() { return (src.ritual.data?.steps || []).map(t => ({ s: 'ritual', id: t.id, etq: R.product(t.product)?.etiquetaId || '', photo: R.product(t.product)?.photo || '', name: (R.product(t.product)?.name || 'Produto removido'), sub: (t.period === 'Manhã' ? 'Pós-academia' : t.period) + ' · ' + (t.mode === 'optional' ? 'opcional' : daysLabel(t.days || [])) })); },
   async set(d, e, val) {
     const id = e.id;
     for (let a = 0; a < 4; a++) {
@@ -213,41 +229,43 @@ function catalogEntry(l) {
   if (!catCache) { catCache = new Map(); for (const x of [...(src.ritual.ok ? R.catalog() : []), ...(src.cuidado.ok ? C.catalog() : []), ...(src.ninho.ok ? N.catalog() : [])]) catCache.set(linkKey(x), x); }
   return catCache.get(linkKey(l));
 }
-const blocksSorted = () => [...state.blocks].sort((a, b) => a.order - b.order);
+const blocksSorted = (v = ed()) => [...v.blocks].sort((a, b) => a.order - b.order);
 const linkKey = l => l.s + ':' + l.id;
 function plan(d) {
-  const w = wd(d);
+  const w = wd(d), V = ver(d);
   const sources = [...R.entries(d), ...C.entries(d), ...N.entries(d)];
   const byKey = new Map(sources.map(e => [linkKey(e), e]));
-  const linked = new Set(state.items.flatMap(i => i.links.map(linkKey)));
+  const linked = new Set(V.items.flatMap(i => i.links.map(linkKey)));
   const checks = state.checks[d] || {};
-  const blocks = blocksSorted().map(b => ({ b, rows: [], extras: [] }));
+  const blocks = blocksSorted(V).map(b => ({ b, rows: [], extras: [] }));
   const find = id => blocks.find(x => x.b.id === id) || blocks[blocks.length - 1];
-  const due = state.items.filter(i => i.days.includes(w)).sort((a, b) => a.order - b.order);
+  const due = V.items.filter(i => i.days.includes(w)).sort((a, b) => a.order - b.order);
   for (const i of due) {
     const ent = i.links.map(l => byKey.get(linkKey(l))).filter(Boolean);
-    const done = !!checks[i.id] || (ent.length > 0 && ent.every(e => e.done));
-    const row = { i, ent, done, linksAll: i.links.map(l => catalogEntry(l)).filter(Boolean) };
+    const done = checks[i.id] === true || (ent.length > 0 && ent.every(e => e.done));
+    const skip = !done && checks[i.id] && typeof checks[i.id] === 'object' ? checks[i.id] : null;
+    const row = { i, ent, done, skip, linksAll: i.links.map(l => catalogEntry(l)).filter(Boolean) };
     const bx = blocks.find(x => x.b.id === i.block); if (!bx) continue;
     if (i.parent) { const p = bx.rows.find(r => r.i.id === i.parent); if (p) { (p.kids = p.kids || []).push(row); continue; } }
     bx.rows.push(row);
   }
   for (const e of sources) {
     if (linked.has(linkKey(e))) continue;
+    const sk = checks['x:' + linkKey(e)]; e.skip = !e.done && sk && typeof sk === 'object' ? sk : null;
     let target;
     if (e.s === 'ritual') target = state.placement.ritual[e.group];
     else if (e.s === 'cuidado') target = state.placement.cuidado[e.group] || state.placement.cuidado['Cuidados personalizados'];
     else target = (w === 0 || w === 6) ? (state.placement.ninho[String(w)] || state.placement.ninho.weekday) : e.morning ? state.placement.ninho.morning : state.placement.ninho.weekday;
     if (target) find(target).extras.push(e);
   }
-  const pos = state.pos || {};
+  const pos = V.pos || {};
   for (const x of blocks) {
     x.list = [...x.rows.map(r => ({ k: 'i:' + r.i.id, o: r.i.order, r })), ...x.extras.filter(e => Number.isFinite(pos[linkKey(e)])).map(e => ({ k: linkKey(e), o: pos[linkKey(e)], e }))].sort((a, b) => a.o - b.o);
-    const base = Math.max(-1, ...state.items.filter(i => i.block === x.b.id).map(i => i.order), ...x.list.map(z => z.o)) + 1;
+    const base = Math.max(-1, ...V.items.filter(i => i.block === x.b.id).map(i => i.order), ...x.list.map(z => z.o)) + 1;
     x.tail = x.extras.filter(e => !Number.isFinite(pos[linkKey(e)])).map((e, n) => ({ k: linkKey(e), o: base + n, e }));
     const flat = x.rows.flatMap(r => [r, ...(r.kids || [])]);
     const req = x.extras.filter(e => !e.optional);
-    x.total = flat.length + req.length; x.done = flat.filter(r => r.done).length + req.filter(e => e.done).length;
+    x.total = flat.length + req.length; x.done = flat.filter(r => r.done).length + req.filter(e => e.done).length; x.skipped = flat.filter(r => r.skip).length + req.filter(e => e.skip).length;
   }
   return blocks.filter(x => x.rows.length || x.extras.length);
 }
@@ -272,6 +290,7 @@ function art(e) {
   if (e.s === 'emoji') return '<span class="th emo">' + esc(e.emoji) + '</span>';
   return '<span class="th empty"></span>';
 }
+const bar2 = (d, x, t, cls) => '<div class="bar' + (cls ? ' ' + cls : '') + '"><i style="width:' + (t ? 100 * d / t : 0) + '%"></i><i class="x" style="width:' + (t ? 100 * x / t : 0) + '%"></i></div>';
 const chip = (s, t) => '<span class="src ' + s + '">' + esc(t) + '</span>';
 let open = {};
 function rowHtml(r, kid) {
@@ -283,21 +302,31 @@ function rowHtml(r, kid) {
     ? r.ent.map(e => chip(e.s, SRC[e.s] + (e.done ? ' ✓' : '')) + esc(e.name) + (e.sub ? ' · ' + esc(e.sub) : '')).join('<br>')
     : chip('rotina', 'Rotina') + esc(daysLabel(r.i.days)) + (r.i.note ? ' · ' + esc(r.i.note) : '');
   const k = (r.kids || []).map(x => rowHtml(x, true)).join('');
-  return '<label class="it' + (kid ? ' kid' : '') + (r.done ? ' done' : '') + '"><input type="checkbox" data-item="' + esc(r.i.id) + '"' + (r.done ? ' checked' : '') + '>' + pic + '<span class="nm"><b>' + esc(title) + '</b>' + (r.ent.length && r.i.note ? '<small>' + esc(r.i.note) + '</small>' : '') + '<small>' + desc + '</small></span></label>' + k;
+  return line('item' + SEP + r.i.id, r.done, r.skip, pic, title, (r.ent.length && r.i.note ? '<small>' + esc(r.i.note) + '</small>' : '') + '<small>' + desc + '</small>', kid ? 'kid' : '') + k;
+}
+const SEP = '\u001f'; // separador das chaves (ids do Cuidado têm “|”)
+const REASONS = { esqueci: 'Esqueci', acabou: 'Produto acabou', tempo: 'Sem tempo', naoprecisou: 'Não precisou', outro: 'Outro motivo' };
+const skipText = x => '✗ ' + esc(REASONS[x.r] || 'Não feito') + (x.n ? ' · ' + esc(x.n) : '') + (x.et === 'added' ? ' · na lista do Etiqueta' : x.et === 'already' ? ' · já estava na lista do Etiqueta' : '');
+// uma linha da lista: ✓ à esquerda (feito), ✗ à direita (não fiz, com o motivo)
+function line(key, done, skip, pic, title, body, cls, tail) {
+  return '<div class="it' + (cls ? ' ' + cls : '') + (done ? ' done' : '') + (skip ? ' skip' : '') + '">' +
+    '<button type="button" class="ck" data-ck="' + esc(key) + '" aria-label="' + (done ? 'Desfazer' : 'Feito') + '" aria-pressed="' + !!done + '">' + (done ? '✓' : '') + '</button>' + pic +
+    '<span class="nm" data-ck="' + esc(key) + '"><b>' + esc(title) + '</b>' + body + (skip ? '<small class="why">' + skipText(skip) + '</small>' : '') + '</span>' + (tail || '') +
+    '<button type="button" class="xb" data-xb="' + esc(key) + '" aria-label="Não fiz" aria-pressed="' + !!skip + '">✗</button></div>';
 }
 function extraHtml(e) {
-  return '<label class="it extra' + (e.done ? ' done' : '') + '">' + '<input type="checkbox" data-src="' + e.s + '" data-sid="' + esc(String(e.id)) + '"' + (e.done ? ' checked' : '') + '>' + art(e) + '<span class="nm"><b>' + esc(e.name) + '</b><small>' + chip(e.s, SRC[e.s]) + (e.optional ? 'Opcional · ' : '') + esc(e.sub) + '</small></span></label>';
+  return line('src' + SEP + e.s + SEP + e.id, e.done, e.skip, art(e), e.name, '<small>' + chip(e.s, SRC[e.s]) + (e.optional ? 'Opcional · ' : '') + esc(e.sub) + '</small>', 'extra');
 }
 function viewToday() {
   const blocks = plan(day), cur = currentBlockId(blocks);
-  const total = blocks.reduce((n, x) => n + x.total, 0), done = blocks.reduce((n, x) => n + x.done, 0);
+  const total = blocks.reduce((n, x) => n + x.total, 0), done = blocks.reduce((n, x) => n + x.done, 0), skipped = blocks.reduce((n, x) => n + x.skipped, 0);
   const warn = ['ritual', 'cuidado', 'ninho'].filter(s => !src[s].ok).map(s => SRC[s] + ': ' + esc(src[s].err || 'não carregou')).join(' · ');
   let h = '<div class="hero"><div class="daynav"><button data-a="prev" aria-label="Dia anterior">‹</button><div><b>' + esc(longDate(day)) + '</b><small>' + (day === today() ? 'Hoje' : '<button class="today" data-a="today">Voltar para hoje</button>') + '</small></div><button data-a="next" aria-label="Próximo dia">›</button></div>' +
-    '<div class="big">' + done + ' de ' + total + '</div><div class="bar"><i style="width:' + (total ? 100 * done / total : 0) + '%"></i></div>' + (warn ? '<p class="warn">Não consegui ler: ' + warn + '</p>' : '') + '</div>';
+    '<div class="big">' + done + ' de ' + total + '</div>' + bar2(done, skipped, total) + '<div class="stats"><span>✓ <b>' + done + '</b> feitos</span><span>✗ <b>' + skipped + '</b> não feitos</span><span><b>' + (total - done - skipped) + '</b> sem registro</span></div>' + (warn ? '<p class="warn">Não consegui ler: ' + warn + '</p>' : '') + '</div>';
   if (!blocks.length) h += '<p class="empty">Nada planejado para este dia.</p>'; else h += '<small class="hint">Segure os seis pontinhos e arraste para mudar a ordem dentro do bloco.</small>';
   for (const x of blocks) {
     const isOpen = open[day + x.b.id] ?? (x.b.id === cur || (cur === null && x.done < x.total));
-    h += '<details class="block' + (x.b.id === cur ? ' now' : '') + (x.total && x.done === x.total ? ' full' : '') + '" data-block="' + esc(x.b.id) + '"' + (isOpen ? ' open' : '') + '><summary><span class="bt">' + esc(x.b.name) + (x.b.id === cur ? ' <em>agora</em>' : '') + '<small>' + esc(x.b.window) + '</small></span><span class="cnt">' + x.done + '/' + x.total + '</span></summary><div class="bar thin"><i style="width:' + (x.total ? 100 * x.done / x.total : 0) + '%"></i></div>' +
+    h += '<details class="block' + (x.b.id === cur ? ' now' : '') + (x.total && x.done === x.total ? ' full' : x.total && x.done + x.skipped === x.total ? ' reg' : '') + '" data-block="' + esc(x.b.id) + '"' + (isOpen ? ' open' : '') + '><summary><span class="bt">' + esc(x.b.name) + (x.b.id === cur ? ' <em>agora</em>' : '') + '<small>' + esc(x.b.window) + '</small></span><span class="cnt">' + x.done + '/' + x.total + (x.skipped ? ' <s>✗' + x.skipped + '</s>' : '') + '</span></summary>' + bar2(x.done, x.skipped, x.total, 'thin') +
       '<div class="sortlist" data-block="' + esc(x.b.id) + '">' + x.list.map(z => srow(z.k, z.r ? rowHtml(z.r) : extraHtml(z.e))).join('') +
       (x.tail.length ? '<div class="sub">Também hoje, dos seus apps</div>' + x.tail.map(z => srow(z.k, extraHtml(z.e))).join('') : '') + '</div></details>';
   }
@@ -315,14 +344,21 @@ function reorder(blockId, keys) {
   const rows = [...x.list, ...x.tail], slots = rows.map(z => z.o).sort((a, b) => a - b);
   const known = new Set(rows.map(z => z.k)); keys = keys.filter(k => known.has(k)); if (keys.length !== rows.length) return;
   const val = {}; keys.forEach((k, n) => { val[k] = slots[n] + n * 1e-4; });
-  change(s => { s.pos = s.pos || {}; for (const [k, o] of Object.entries(val)) { if (k.startsWith('i:')) { const it = s.items.find(i => i.id === k.slice(2)); if (it) it.order = o; } else s.pos[k] = o; } });
+  const vid = ver(day).id;
+  change(s => { const v = vOf(s, vid); if (!v) return; v.pos = v.pos || {}; for (const [k, o] of Object.entries(val)) { if (k.startsWith('i:')) { const it = v.items.find(i => i.id === k.slice(2)); if (it) it.order = o; } else v.pos[k] = o; } });
 }
 const HANDLE = '<button type="button" class="handle" aria-label="Arrastar para mudar a ordem"><svg viewBox="0 0 10 16" width="10" height="16"><g fill="currentColor"><circle cx="2" cy="2" r="1.6"/><circle cx="8" cy="2" r="1.6"/><circle cx="2" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="2" cy="14" r="1.6"/><circle cx="8" cy="14" r="1.6"/></g></svg></button>';
 const srow = (k, inner) => '<div class="srow" data-key="' + esc(k) + '">' + HANDLE + '<div class="scol">' + inner + '</div></div>';
 function viewRoutine() {
-  let h = '<div class="row"><h2 class="grow">Sua rotina</h2><button data-a="newblock">+ Bloco</button></div><p class="muted">A ordem e os dias vêm da sua checklist diária do Todoist. Toque num item para mudar nome, dias, ordem ou vínculo com Ritual, Cuidado e Ninho.</p>';
-  for (const b of blocksSorted()) {
-    const items = state.items.filter(i => i.block === b.id).sort((a, c) => a.order - c.order);
+  const E = ed(), live = ver(today()), vs = state.versions, idx = vs.indexOf(E), nextV = vs[idx + 1];
+  const vname = v => (v.name ? v.name + ' · ' : '') + (v === vs[0] ? 'desde o início' : 'a partir de ' + fmtDay(v.from));
+  let h = '<section class="card versions"><div class="row"><h3 class="grow">Versões da rotina</h3><button class="primary" data-a="newversion">+ Nova rotina</button></div>' +
+    vs.map(v => '<button class="vline' + (v === E ? ' on' : '') + '" data-a="pickversion" data-id="' + esc(v.id) + '"><span>' + esc(vname(v)) + '<small>' + v.items.length + ' itens' + (v === live ? ' · em uso hoje' : v.from > today() ? ' · começa no futuro' : ' · encerrada') + '</small></span>' + (v === E ? '<b>editando</b>' : '<span>›</span>') + '</button>').join('') +
+    '<p class="muted">Editando: <b>' + esc(vname(E)) + '</b>' + (nextV ? ', até ' + fmtDay(addDays(nextV.from, -1)) : '') + '. Mudanças aqui valem para todos os dias desta versão. Para mudar só daqui para frente, crie uma nova rotina a partir de uma data.</p>' +
+    '<div class="row"><button data-a="editversion">Renomear / mudar data</button></div></section>';
+  h += '<div class="row"><h2 class="grow">Blocos e itens</h2><button data-a="newblock">+ Bloco</button></div><p class="muted">Toque num item para mudar nome, dias, ordem ou vínculo com Ritual, Cuidado e Ninho.</p>';
+  for (const b of blocksSorted(E)) {
+    const items = E.items.filter(i => i.block === b.id).sort((a, c) => a.order - c.order);
     const tops = items.filter(i => !i.parent);
     h += '<section class="card"><div class="row"><h3 class="grow">' + esc(b.name) + '<small>' + esc(b.window) + ' · ' + items.length + ' itens</small></h3><button data-a="editblock" data-id="' + esc(b.id) + '">Editar</button><button data-a="newitem" data-id="' + esc(b.id) + '">+ Item</button></div>' +
       (tops.map(i => [i, ...items.filter(k => k.parent === i.id)]).flat().map(i => '<button class="line' + (i.parent ? ' kid' : '') + '" data-a="edititem" data-id="' + esc(i.id) + '">' + art(i.links.map(catalogEntry).filter(Boolean)[0] || (splitEmoji(i.name)[1] ? { s: 'emoji', emoji: splitEmoji(i.name)[1] } : null)) + '<span>' + esc(splitEmoji(i.name)[0]) + '<small>' + esc(daysLabel(i.days)) + (i.links.length ? ' · ' + i.links.map(l => SRC[l.s]).join(', ') : '') + '</small></span><span>›</span></button>').join('') || '<p class="muted">Bloco vazio. Itens do Ritual, Cuidado e Ninho podem aparecer aqui conforme o dia.</p>') + '</section>';
@@ -334,7 +370,8 @@ function viewRoutine() {
 let houseWho = 'J';
 const NAMES = { J: 'Jadi', R: 'Renan' };
 function houseRow(e) {
-  return '<label class="it' + (e.done ? ' done' : '') + '"><input type="checkbox" data-house="' + esc(e.k) + '"' + (e.done ? ' checked' : '') + '>' + art(e) + '<span class="nm"><b>' + esc(e.name) + '</b><small>' + chip('ninho', 'Ninho') + esc(e.sub) + (e.late ? ' · <span class="late">desde ' + esc(short(e.late)) + '</span>' : '') + '</small></span>' + (houseWho === 'all' ? '<span class="who ' + e.owner + '">' + esc(NAMES[e.owner] || e.owner) + '</span>' : '') + '</label>';
+  const sk = state.checks[day]?.['x:ninho:' + e.k], skip = !e.done && sk && typeof sk === 'object' ? sk : null;
+  return line('house' + SEP + e.k, e.done, skip, art(e), e.name, '<small>' + chip('ninho', 'Ninho') + esc(e.sub) + (e.late ? ' · <span class="late">desde ' + esc(short(e.late)) + '</span>' : '') + '</small>', '', houseWho === 'all' ? '<span class="who ' + e.owner + '">' + esc(NAMES[e.owner] || e.owner) + '</span>' : '');
 }
 function viewHouse() {
   if (!src.ninho.ok) return '<h2>Casa</h2><p class="warn">Não consegui ler o Ninho: ' + esc(src.ninho.err || 'sem conexão') + '</p><p><button data-a="reload">Tentar de novo</button></p>';
@@ -342,7 +379,7 @@ function viewHouse() {
   const vis = all.filter(mine), lateVis = late.filter(mine), open = vis.filter(e => !e.done), done = vis.filter(e => e.done);
   const mins = o => all.filter(e => e.owner === o && !e.done).reduce((n, e) => n + (e.mins || 0), 0);
   let h = '<div class="hero"><div class="daynav"><button data-a="prev" aria-label="Dia anterior">‹</button><div><b>' + esc(longDate(day)) + '</b><small>' + (day === today() ? 'Casa · hoje' : '<button class="today" data-a="today">Voltar para hoje</button>') + '</small></div><button data-a="next" aria-label="Próximo dia">›</button></div>' +
-    '<div class="big">' + done.length + ' de ' + vis.length + '</div><div class="bar"><i style="width:' + (vis.length ? 100 * done.length / vis.length : 0) + '%"></i></div>' +
+    '<div class="big">' + done.length + ' de ' + vis.length + '</div>' + bar2(done.length, vis.filter(e => !e.done && state.checks[day]?.['x:ninho:' + e.k]).length, vis.length) +
     '<div class="stats"><span>Jadi · <b>' + mins('J') + ' min</b> pendentes</span><span>Renan · <b>' + mins('R') + ' min</b> pendentes</span></div></div>' +
     '<div class="chips">' + [['J', 'Minhas'], ['R', 'Renan'], ['all', 'Todas']].map(([k, t]) => '<button data-a="who" data-id="' + k + '" class="' + (houseWho === k ? 'on' : '') + '">' + t + '</button>').join('') + '<a class="grow right" href="' + SRC_URL.ninho + '" target="_blank" rel="noopener">Abrir o Ninho</a></div>';
   // ordem própria da Casa (pontinhos); sem ordem salva, segue a ordem do Ninho
@@ -359,7 +396,7 @@ function viewHouse() {
   return h;
 }
 function viewSources() {
-  const blockOpts = (v, none) => '<option value="">' + (none || 'Não mostrar') + '</option>' + blocksSorted().map(b => '<option value="' + esc(b.id) + '"' + (b.id === v ? ' selected' : '') + '>' + esc(b.name) + '</option>').join('');
+  const blockOpts = (v, none) => '<option value="">' + (none || 'Não mostrar') + '</option>' + blocksSorted(ver(today())).map(b => '<option value="' + esc(b.id) + '"' + (b.id === v ? ' selected' : '') + '>' + esc(b.name) + '</option>').join('');
   const sel = (s, k, label, none) => '<label>' + esc(label) + '<select data-place="' + s + '" data-key="' + esc(k) + '">' + blockOpts(state.placement[s][k], none) + '</select></label>';
   const card = (s, desc, body) => '<section class="card"><div class="row"><h3 class="grow">' + SRC[s] + '</h3>' + (src[s].ok ? '<span class="ok">Conectado</span>' : '<span class="bad">' + esc(src[s].err || 'Sem conexão') + '</span>') + '</div><p class="muted">' + desc + '</p>' + body + '<p><a href="' + SRC_URL[s] + '" target="_blank" rel="noopener">Abrir o ' + SRC[s] + '</a></p></section>';
   const cuidadoGroups = ['Ao acordar', 'Após o café da manhã', 'Manhã · Banho', 'Manhã · Fora do banho', 'Após o almoço', 'Antes do banho noturno', 'Noite · Banho', 'Noite · Fora do banho', 'Cuidados semanais', 'Cuidados periódicos', 'Cuidados personalizados'];
@@ -370,10 +407,13 @@ function viewSources() {
     '<p><button data-a="reload">Recarregar dados dos apps</button></p>';
 }
 function viewHistory() {
-  let h = '<h2>Últimos 21 dias</h2><p class="muted">Quanto da rotina foi concluído em cada dia, contando o que foi marcado aqui e nos apps de origem.</p><section class="card">';
+  let h = '<h2>Últimos 21 dias</h2><p class="muted">Verde é o que foi feito; cinza é o que você registrou como não feito. “reg.” é quanto da rotina do dia ganhou um registro, ✓ ou ✗.</p>';
+  const why = {}; for (let k = 0; k < 30; k++) { const c = state.checks[addDays(today(), -k)] || {}; for (const v of Object.values(c)) if (v && typeof v === 'object' && v.r) why[v.r] = (why[v.r] || 0) + 1; }
+  if (Object.keys(why).length) h += '<section class="card"><h3>Por que não fiz · últimos 30 dias</h3>' + Object.entries(why).sort((a, b) => b[1] - a[1]).map(([r, n]) => '<div class="whyrow"><span>' + esc(REASONS[r] || r) + '</span><b>' + n + '</b></div>').join('') + '</section>';
+  h += '<section class="card">';
   for (let k = 0; k < 21; k++) {
-    const d = addDays(today(), -k), bl = plan(d), t = bl.reduce((n, x) => n + x.total, 0), dn = bl.reduce((n, x) => n + x.done, 0), p = t ? Math.round(100 * dn / t) : 0;
-    h += '<button class="hist" data-a="goto" data-id="' + d + '"><span>' + esc(short(d)) + '</span><span class="bar"><i style="width:' + p + '%"></i></span><b>' + p + '%</b></button>';
+    const d = addDays(today(), -k), bl = plan(d), t = bl.reduce((n, x) => n + x.total, 0), dn = bl.reduce((n, x) => n + x.done, 0), sk = bl.reduce((n, x) => n + x.skipped, 0), p = t ? Math.round(100 * dn / t) : 0, rg = t ? Math.round(100 * (dn + sk) / t) : 0;
+    h += '<button class="hist" data-a="goto" data-id="' + d + '"><span>' + esc(short(d)) + '</span>' + bar2(dn, sk, t) + '<b>' + p + '%<small>' + rg + '% reg.</small></b></button>';
   }
   return h + '</section>';
 }
@@ -394,15 +434,72 @@ async function writeSource(e, val) {
   catch (err) { alert('Não consegui marcar no ' + SRC[e.s] + ': ' + err.message); await loadSources(); }
 }
 async function toggleItem(id, val) {
-  const d = day, it = state.items.find(i => i.id === id); if (!it) return;
+  const d = day, it = ver(d).items.find(i => i.id === id); if (!it) return;
   const ent = plan(d).flatMap(x => x.rows.flatMap(r => [r, ...(r.kids || [])])).find(r => r.i.id === id)?.ent || [];
-  change(s => { s.checks[d] = s.checks[d] || {}; if (val) s.checks[d][id] = true; else { delete s.checks[d][id]; if (!Object.keys(s.checks[d]).length) delete s.checks[d]; } });
+  setMark(d, id, val ? true : undefined);
   busy++; status('Marcando nos apps…');
   for (const e of ent) if (e.done !== val) await writeSource(e, val);
   busy--; render(); if (!busy && !saving) status('Salvo');
 }
+const setMark = (d, key, v) => change(s => { s.checks[d] = s.checks[d] || {}; if (v === undefined) delete s.checks[d][key]; else s.checks[d][key] = v; if (!Object.keys(s.checks[d]).length) delete s.checks[d]; });
+const findRow = id => plan(day).flatMap(x => x.rows.flatMap(r => [r, ...(r.kids || [])])).find(r => r.i.id === id);
+const findExtra = (s, sid) => plan(day).flatMap(x => x.extras).find(x => x.s === s && String(x.id) === sid);
+const findHouse = k => { const h = N.house(day); return [...h.today, ...h.late].find(x => x.k === k); };
+const markKey = (kind, a, b) => kind === 'item' ? a : kind === 'src' ? 'x:' + a + ':' + b : 'x:ninho:' + a;
+async function tapDone(key) {
+  const [kind, a, b] = key.split(SEP);
+  if (kind === 'item') { const r = findRow(a); if (r) await toggleItem(a, !r.done); }
+  else if (kind === 'src') { const e = findExtra(a, b); if (!e) return; if (!e.done) setMark(day, markKey(kind, a, b), undefined); await toggleExtra(a, b, !e.done); }
+  else if (kind === 'house') { const e = findHouse(a); if (!e) return; if (!e.done) setMark(day, markKey(kind, a), undefined); busy++; status('Marcando no Ninho…'); await writeSource(e, !e.done); busy--; render(); status('Salvo no Ninho'); }
+}
+async function saveSkip(key, rec) {
+  const [kind, a, b] = key.split(SEP), d = day;
+  const e = kind === 'src' ? findExtra(a, b) : kind === 'house' ? findHouse(a) : null, r = kind === 'item' ? findRow(a) : null;
+  if (!e && !r) return;
+  setMark(d, markKey(kind, a, b), rec);
+  if (!rec) return;
+  busy++;
+  if (r) { for (const x of r.ent) if (x.done) await writeSource(x, false); } else if (e.done) await writeSource(e, false);
+  busy--; render();
+}
+let etiq = null;
+async function loadEtiqueta() { if (etiq) return etiq; const q = await sb.from('etiqueta_state').select('data').eq('user_id', user.id).maybeSingle(); if (q.error) throw q.error; etiq = (q.data?.data?.products || []).filter(p => p && p.id && p.name); return etiq; }
+async function skipDialog(key) {
+  const [kind, a, b] = key.split(SEP), mk = markKey(kind, a, b), d = day;
+  let name = '', guess = '';
+  if (kind === 'item') { const r = findRow(a); if (!r) return; name = splitEmoji(r.i.name)[0]; guess = (r.ent.find(e => e.etq) || r.linksAll.find(e => e.etq))?.etq || ''; }
+  else if (kind === 'src') { const e = findExtra(a, b); if (!e) return; name = e.name; guess = e.etq || ''; }
+  else { const e = findHouse(a); if (!e) return; name = e.name; }
+  const c0 = state.checks[d]?.[mk], cur = c0 && typeof c0 === 'object' ? c0 : null, r0 = cur?.r || '';
+  dialog('Não fiz', '<p class="muted"><b>' + esc(name) + '</b> · ' + esc(longDate(d)) + '</p><fieldset class="reasons"><legend>Por quê?</legend>' +
+    Object.entries(REASONS).map(([k, t]) => '<label class="rs"><input type="radio" name="r" value="' + k + '"' + (r0 === k ? ' checked' : '') + ' required><span>' + t + '</span></label>').join('') + '</fieldset>' +
+    '<div id="etqbox" hidden><label>Produto no Etiqueta<select name="et" id="etsel"><option value="">Carregando…</option></select></label><label class="inline"><input type="checkbox" name="addlist" checked> Pôr na lista de compras do Etiqueta</label></div>' +
+    '<label>Observação (opcional)<input name="n" maxlength="200" value="' + esc(cur?.n || '') + '" placeholder="ex.: acabou ontem; comprar o de 300 ml"></label>' +
+    (cur ? '<p><button type="button" id="unskip">Apagar este registro</button></p>' : ''),
+    f => {
+      const r = String(f.get('r') || ''); if (!REASONS[r]) throw new Error('Escolha um motivo.');
+      const rec = { x: 1, r, n: String(f.get('n') || '').trim(), at: new Date().toISOString() };
+      const et = r === 'acabou' ? String(f.get('et') || '') : '';
+      if (et) { rec.p = et; if (cur?.p === et && cur.et) rec.et = cur.et; }
+      saveSkip(key, rec);
+      if (et && f.get('addlist') && !rec.et) sb.rpc('compasso_repor', { p_product_id: et, p_note: 'Acabou: ' + name + ' (' + fmtDay(d) + ') — registrado no Compasso' }).then(({ data, error }) => {
+        if (error) { status('Não consegui pôr no Etiqueta: ' + esc(error.message)); return; }
+        setMark(d, mk, { ...rec, et: data });
+        status(data === 'already' ? 'Já estava na lista do Etiqueta' : 'Adicionado à lista de compras do Etiqueta');
+      });
+    });
+  if (cur) $('unskip').onclick = () => { saveSkip(key, undefined); modal.close(); };
+  const box = $('etqbox'); let filled = false;
+  async function fill() {
+    if (filled) return; filled = true;
+    try { const list = await loadEtiqueta(), sel = cur?.p || guess; $('etsel').innerHTML = '<option value="">— não registrar no Etiqueta —</option>' + [...list].sort((x, y) => x.name.localeCompare(y.name, 'pt-BR')).map(p => '<option value="' + esc(p.id) + '"' + (p.id === sel ? ' selected' : '') + '>' + esc(p.name + (p.brand ? ' · ' + p.brand : '')) + '</option>').join(''); }
+    catch (e) { $('etsel').innerHTML = '<option value="">Não consegui abrir o Etiqueta</option>'; }
+  }
+  const sync = () => { box.hidden = modal.querySelector('input[name=r]:checked')?.value !== 'acabou'; if (!box.hidden) fill(); };
+  modal.querySelectorAll('input[name=r]').forEach(x => x.onchange = sync); sync();
+}
 async function toggleExtra(s, sid, val) {
-  const e = plan(day).flatMap(x => x.extras).find(x => x.s === s && String(x.id) === sid); if (!e) return;
+  const e = findExtra(s, sid); if (!e) return;
   busy++; status('Marcando no ' + SRC[s] + '…'); render();
   await writeSource(e, val);
   busy--; render(); status(val ? 'Marcado no ' + SRC[s] : 'Desmarcado no ' + SRC[s]);
@@ -426,8 +523,9 @@ function linkPicker(links) {
   return '<fieldset><legend>Vínculos com seus apps</legend><input id="linkfilter" placeholder="Buscar (ex.: protetor, lentes, louça)"><div class="picker">' + ['ritual', 'cuidado', 'ninho'].map(s => '<div class="pg"><b>' + SRC[s] + '</b>' + all.filter(x => x.s === s).map(x => '<label class="pk' + (has(x) ? ' sel' : '') + '"><input type="checkbox" name="link" value="' + esc(x.s + '\u0001' + x.id) + '"' + (has(x) ? ' checked' : '') + '>' + art(x) + '<span>' + esc(x.name) + '<small>' + esc(x.sub) + '</small></span></label>').join('') + '</div>').join('') + '</div></fieldset>';
 }
 function itemDialog(it, blockId) {
-  const isNew = !it; it = it || { id: uid(), block: blockId, name: '', note: '', days: [0, 1, 2, 3, 4, 5, 6], order: Math.max(-1, ...state.items.filter(i => i.block === blockId).map(i => i.order)) + 1, parent: null, links: [] };
-  const tops = state.items.filter(i => i.block === it.block && !i.parent && i.id !== it.id).sort((a, b) => a.order - b.order);
+  const V = ed(), vid = V.id;
+  const isNew = !it; it = it || { id: uid(), block: blockId, name: '', note: '', days: [0, 1, 2, 3, 4, 5, 6], order: Math.max(-1, ...V.items.filter(i => i.block === blockId).map(i => i.order)) + 1, parent: null, links: [] };
+  const tops = V.items.filter(i => i.block === it.block && !i.parent && i.id !== it.id).sort((a, b) => a.order - b.order);
   dialog(isNew ? 'Novo item' : 'Editar item',
     '<label>Nome<input name="name" required maxlength="160" value="' + esc(it.name) + '"></label><label>Observação<input name="note" maxlength="300" value="' + esc(it.note) + '"></label>' +
     '<label>Bloco<select name="block">' + blocksSorted().map(b => '<option value="' + esc(b.id) + '"' + (b.id === it.block ? ' selected' : '') + '>' + esc(b.name) + '</option>').join('') + '</select></label>' +
@@ -440,19 +538,44 @@ function itemDialog(it, blockId) {
       const block = String(f.get('block')), parent = block === it.block ? (f.get('parent') || null) : null;
       const upd = { name, note: String(f.get('note')).trim(), block, parent, order: Number(f.get('order')) || 0, days, links };
       const id = it.id;
-      change(s => { const x = s.items.find(i => i.id === id); if (x) Object.assign(x, upd); else s.items.push({ id, ...upd }); });
+      change(s => { const v = vOf(s, vid); if (!v) return; const x = v.items.find(i => i.id === id); if (x) Object.assign(x, upd); else v.items.push({ id, ...upd }); });
     },
-    isNew ? null : () => { const id = it.id; change(s => { s.items = s.items.filter(i => i.id !== id).map(i => i.parent === id ? { ...i, parent: null } : i); }); });
+    isNew ? null : () => { const id = it.id; change(s => { const v = vOf(s, vid); if (v) v.items = v.items.filter(i => i.id !== id).map(i => i.parent === id ? { ...i, parent: null } : i); }); });
   modal.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const q = b.dataset.q.split(',').map(Number); modal.querySelectorAll('input[name=day]').forEach(c => c.checked = q.includes(+c.value)); });
   $('linkfilter').oninput = e => { const t = e.target.value.toLowerCase(); modal.querySelectorAll('.pk').forEach(l => l.hidden = t && !l.textContent.toLowerCase().includes(t) && !l.querySelector('input').checked); };
   modal.querySelectorAll('.pk input').forEach(c => c.onchange = () => c.closest('.pk').classList.toggle('sel', c.checked));
 }
+function versionDialog(v) {
+  const isNew = !v, vs = state.versions;
+  const tomorrow = addDays(today(), 1);
+  dialog(isNew ? 'Nova rotina' : 'Versão da rotina',
+    (isNew ? '<p class="muted">A rotina atual fica salva como está, valendo até a véspera. A nova começa como uma cópia da rotina dessa data, e aí você ajusta o que mudou.</p>' : '') +
+    '<label>A partir de<input type="date" name="from" required value="' + esc(isNew ? tomorrow : v.from) + '"' + (!isNew && v === vs[0] ? ' disabled' : '') + '></label>' +
+    '<label>Nome (opcional)<input name="name" maxlength="60" placeholder="ex.: Férias, Rotina de verão" value="' + esc(isNew ? '' : v.name) + '"></label>',
+    f => {
+      const name = String(f.get('name') || '').trim();
+      if (isNew) {
+        const from = String(f.get('from')); if (!DATE.test(from)) throw new Error('Escolha a data.');
+        if (vs.some(x => x.from === from)) throw new Error('Já existe uma rotina começando nesse dia. Edite essa.');
+        const base = ver(from), id = uid(), copy = clone({ blocks: base.blocks, items: base.items, pos: base.pos });
+        change(s => { s.versions.push({ id, from, name, ...clone(copy) }); s.versions.sort((a, b) => a.from.localeCompare(b.from)); });
+        editVid = id; render();
+      } else {
+        const id = v.id, from = v === vs[0] ? v.from : String(f.get('from'));
+        if (!DATE.test(from)) throw new Error('Escolha a data.');
+        if (vs.some(x => x !== v && x.from === from)) throw new Error('Já existe outra rotina começando nesse dia.');
+        change(s => { const x = vOf(s, id); if (x) { x.name = name; x.from = from; } s.versions.sort((a, b) => a.from.localeCompare(b.from)); });
+      }
+    },
+    !isNew && v !== vs[0] ? () => { const id = v.id; editVid = null; change(s => { s.versions = s.versions.filter(x => x.id !== id); }); } : null);
+}
 function blockDialog(b) {
-  const isNew = !b; b = b || { id: uid(), name: '', window: '', order: Math.max(-1, ...state.blocks.map(x => x.order)) + 1 };
+  const V = ed(), vid = V.id;
+  const isNew = !b; b = b || { id: uid(), name: '', window: '', order: Math.max(-1, ...V.blocks.map(x => x.order)) + 1 };
   dialog(isNew ? 'Novo bloco' : 'Editar bloco',
     '<label>Nome<input name="name" required maxlength="80" value="' + esc(b.name) + '"></label><label>Horário<input name="window" maxlength="60" placeholder="ex.: 6h40 - 7h20" value="' + esc(b.window) + '"></label><label>Ordem no dia<input name="order" type="number" step="0.5" value="' + b.order + '"></label>',
-    f => { const name = String(f.get('name')).trim(); if (!name) throw new Error('Dê um nome ao bloco.'); const upd = { name, window: String(f.get('window')).trim(), order: Number(f.get('order')) || 0 }, id = b.id; change(s => { const x = s.blocks.find(k => k.id === id); if (x) Object.assign(x, upd); else s.blocks.push({ id, ...upd }); }); },
-    isNew ? null : () => { if (state.items.some(i => i.block === b.id)) { alert('Mova ou exclua os itens do bloco antes.'); return; } const id = b.id; change(s => { s.blocks = s.blocks.filter(k => k.id !== id); }); });
+    f => { const name = String(f.get('name')).trim(); if (!name) throw new Error('Dê um nome ao bloco.'); const upd = { name, window: String(f.get('window')).trim(), order: Number(f.get('order')) || 0 }, id = b.id; change(s => { const v = vOf(s, vid); if (!v) return; const x = v.blocks.find(k => k.id === id); if (x) Object.assign(x, upd); else v.blocks.push({ id, ...upd }); }); },
+    isNew ? null : () => { if (V.items.some(i => i.block === b.id)) { alert('Mova ou exclua os itens do bloco antes.'); return; } const id = b.id; change(s => { const v = vOf(s, vid); if (v) v.blocks = v.blocks.filter(k => k.id !== id); }); });
 }
 
 /* ---------- importar CSV do Todoist ---------- */
@@ -478,7 +601,7 @@ async function importCsv(file, blockSel) {
   const meta = rows.find(r => r[T] === 'meta'); const tasks = rows.filter(r => r[T] === 'task' && r[CT]);
   if (!tasks.length) throw new Error('Nenhuma tarefa no arquivo.');
   const blockId = blockSel === '__new' ? uid() : blockSel, blockName = file.name.replace(/\.csv$/i, '');
-  const old = state.items.filter(i => i.block === blockId); let parent = null, skipped = 0;
+  const V = ed(), vid = V.id, old = V.items.filter(i => i.block === blockId); let parent = null, skipped = 0;
   const items = tasks.map((r, n) => {
     const days = recurDays(r[DT]); if (!days) skipped++;
     const name = r[CT].trim(), id = old.find(o => o.name === name)?.id || uid(), sub = Number(r[IN]) > 1;
@@ -486,7 +609,8 @@ async function importCsv(file, blockSel) {
     if (!sub) parent = id; return it;
   });
   const win = meta && DS >= 0 ? (meta[DS] || '').trim() : '';
-  change(s => {
+  change(st => {
+    const s = vOf(st, vid); if (!s) return;
     if (!s.blocks.some(b => b.id === blockId)) s.blocks.push({ id: blockId, name: blockName, window: win, order: Math.max(-1, ...s.blocks.map(b => b.order)) + 1 });
     else if (win) s.blocks.find(b => b.id === blockId).window = win;
     s.items = s.items.filter(i => i.block !== blockId).concat(items);
@@ -497,6 +621,10 @@ async function importCsv(file, blockSel) {
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; window.scrollTo(0, 0); render(); return; }
+  if (!e.target.closest('dialog')) {
+    const ck = e.target.closest('[data-ck]'); if (ck) { tapDone(ck.dataset.ck); return; }
+    const xb = e.target.closest('[data-xb]'); if (xb) { skipDialog(xb.dataset.xb); return; }
+  }
   const b = e.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a, id = b.dataset.id;
   if (a === 'prev') { day = addDays(day, -1); render(); }
@@ -505,9 +633,12 @@ document.addEventListener('click', e => {
   else if (a === 'who') { houseWho = id; render(); }
   else if (a === 'goto') { day = id; tab = 'Hoje'; window.scrollTo(0, 0); render(); }
   else if (a === 'newitem') itemDialog(null, id);
-  else if (a === 'edititem') itemDialog(state.items.find(i => i.id === id));
+  else if (a === 'edititem') itemDialog(ed().items.find(i => i.id === id));
   else if (a === 'newblock') blockDialog(null);
-  else if (a === 'editblock') blockDialog(state.blocks.find(x => x.id === id));
+  else if (a === 'editblock') blockDialog(ed().blocks.find(x => x.id === id));
+  else if (a === 'pickversion') { editVid = id; render(); }
+  else if (a === 'newversion') versionDialog(null);
+  else if (a === 'editversion') versionDialog(ed());
   else if (a === 'reload') { status('Recarregando…'); loadSources().then(() => { render(); status('Dados dos apps atualizados'); }); }
   else if (a === 'export') { const blob = new Blob([JSON.stringify({ app: 'compasso', exported: new Date().toISOString(), data: state }, null, 2)], { type: 'application/json' }); const l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = 'compasso-backup-' + today() + '.json'; l.click(); }
   else if (a === 'import') $('importfile').click();
@@ -536,10 +667,7 @@ document.addEventListener('click', e => { if (e.target.closest('.handle')) e.pre
 document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details.block')) open[day + d.dataset.block] = d.open; }, true);
 document.addEventListener('change', async e => {
   const el = e.target;
-  if (el.dataset.item) toggleItem(el.dataset.item, el.checked);
-  else if (el.dataset.src) toggleExtra(el.dataset.src, el.dataset.sid, el.checked);
-  else if (el.dataset.house) { const h = N.house(day), e = [...h.today, ...h.late].find(x => x.k === el.dataset.house); if (e) { busy++; status('Marcando no Ninho…'); await writeSource(e, el.checked); busy--; render(); status(el.checked ? 'Marcado no Ninho' : 'Desmarcado no Ninho'); } }
-  else if (el.dataset.place) { const s = el.dataset.place, k = el.dataset.key, v = el.value; change(st => { if (v) st.placement[s][k] = v; else delete st.placement[s][k]; }); }
+  if (el.dataset.place) { const s = el.dataset.place, k = el.dataset.key, v = el.value; change(st => { if (v) st.placement[s][k] = v; else delete st.placement[s][k]; }); }
   else if (el.id === 'csvfile' && el.files[0]) { try { $('csvmsg').textContent = await importCsv(el.files[0], $('csvblock').value); } catch (err) { $('csvmsg').textContent = err.message; } }
   else if (el.id === 'importfile' && el.files[0]) {
     try { const j = JSON.parse(await el.files[0].text()); const d = j && j.app === 'compasso' ? j.data : j; if (!valid(d)) throw new Error('Arquivo incompatível com o Compasso. Nada foi alterado.'); if (!confirm('Substituir toda a rotina pelo backup?')) return; const fresh = normalize(clone(d)); change(s => { Object.keys(s).forEach(k => delete s[k]); Object.assign(s, clone(fresh)); }); alert('Backup importado.'); }
