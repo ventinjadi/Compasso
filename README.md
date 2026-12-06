@@ -1,4 +1,4 @@
-# Compasso
+# Sequência
 
 App de rotinas: mostra a rotina do dia em blocos (Acordar, Ir pro trabalho, Almoço, Noitinha…), na ordem e nos dias da checklist diária do Todoist, e se abastece dos apps **Ritual**, **Cuidado** e **Ninho**.
 
@@ -12,6 +12,6 @@ App de rotinas: mostra a rotina do dia em blocos (Acordar, Ir pro trabalho, Almo
 
 HTML, CSS e JS puros, sem build. Login e dados no Supabase (projeto compartilhado dos apps), tabela `compasso_state` com RLS por usuário. Lê e escreve em `ritual_state`, `cuidado_records` e `ninho_state` com controle de concorrência. PWA instalável, publicado no GitHub Pages pela branch `main`.
 
-Para o login com Google, a URL `https://ventinjadi.github.io/Compasso/` precisa estar em Supabase → Authentication → URL Configuration → Redirect URLs.
+Para o login com Google, a URL `https://ventinjadi.github.io/Sequencia/` precisa estar em Supabase → Authentication → URL Configuration → Redirect URLs.
 
 Nenhum dado pessoal fica neste repositório: a rotina mora só na conta, no Supabase.

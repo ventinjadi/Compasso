@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Compasso — Rotinas",
-  "short_name": "Compasso",
+  "name": "Sequência — Rotinas",
+  "short_name": "Sequência",
   "description": "Sua rotina do dia, juntando Ritual, Cuidado e Ninho.",
   "lang": "pt-BR",
   "start_url": "./index.html",

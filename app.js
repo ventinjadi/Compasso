@@ -38,7 +38,7 @@ const SRC = { ritual: 'Ritual', cuidado: 'Cuidado', ninho: 'Ninho' };
 const SRC_URL = { ritual: 'https://ventinjadi.github.io/Ritual/', cuidado: 'https://ventinjadi.github.io/cuidado/', ninho: 'https://ventinjadi.github.io/Ninho/' };
 const daysLabel = d => { const s = [...d].sort().join(','); if (s === '0,1,2,3,4,5,6') return 'Todo dia'; if (s === '1,2,3,4,5') return 'Dias úteis'; if (s === '0,6') return 'Fim de semana'; if (!d.length) return 'Nenhum dia'; return WEEK_ORDER.filter(x => d.includes(x)).map(x => WD[x]).join(', '); };
 
-/* ---------- estado do Compasso ---------- */
+/* ---------- estado do app (Sequência; tabela e chaves internas continuam com o nome antigo "compasso") ---------- */
 let user = null, state = null, revision = null, day = today(), tab = 'Hoje', blocked = false;
 // A rotina é guardada em versões: cada versão vale a partir de uma data, e os dias anteriores continuam com a rotina da época.
 const FIRST_DAY = '2026-12-01';
@@ -421,7 +421,7 @@ function viewSources() {
   const sel = (s, k, label, none) => '<label>' + esc(label) + '<select data-place="' + s + '" data-key="' + esc(k) + '">' + blockOpts(state.placement[s][k], none) + '</select></label>';
   const card = (s, desc, body) => '<section class="card"><div class="row"><h3 class="grow">' + SRC[s] + '</h3>' + (src[s].ok ? '<span class="ok">Conectado</span>' : '<span class="bad">' + esc(src[s].err || 'Sem conexão') + '</span>') + '</div><p class="muted">' + desc + '</p>' + body + '<p><a href="' + SRC_URL[s] + '" target="_blank" rel="noopener">Abrir o ' + SRC[s] + '</a></p></section>';
   const cuidadoGroups = ['Ao acordar', 'Após o café da manhã', 'Manhã · Banho', 'Manhã · Fora do banho', 'Após o almoço', 'Antes do banho noturno', 'Noite · Banho', 'Noite · Fora do banho', 'Cuidados semanais', 'Cuidados periódicos', 'Cuidados personalizados'];
-  return '<h2>De onde vêm as informações</h2><p class="muted">O Compasso lê as etapas do Ritual, os cuidados do Cuidado e as suas tarefas da casa no Ninho. Ao marcar aqui, a marcação também vai para o app de origem. O que já está vinculado a um item da rotina aparece junto dele; o resto entra no bloco escolhido abaixo.</p>' +
+  return '<h2>De onde vêm as informações</h2><p class="muted">O Sequência lê as etapas do Ritual, os cuidados do Cuidado e as suas tarefas da casa no Ninho. Ao marcar aqui, a marcação também vai para o app de origem. O que já está vinculado a um item da rotina aparece junto dele; o resto entra no bloco escolhido abaixo.</p>' +
     card('ritual', 'Etapas de pele, corpo e cabelo, com produto e foto.', sel('ritual', 'Pré-academia', 'Pré-academia') + sel('ritual', 'Manhã', 'Pós-academia') + sel('ritual', 'Noite', 'Noite')) +
     card('cuidado', 'Higiene, lentes, rodízio de esfoliação e depilação, cuidados semanais e periódicos.', cuidadoGroups.map(g => sel('cuidado', g, g)).join('')) +
     card('ninho', 'As tarefas da casa ficam na aba Casa. Itens da rotina vinculados ao Ninho (como lavar a louça) continuam no Hoje. Se quiser, suas tarefas do Ninho também podem aparecer num bloco do Hoje:', sel('ninho', 'morning', 'Tarefas da manhã (☀)', 'Só na aba Casa') + sel('ninho', 'weekday', 'Demais tarefas, seg. a sex.', 'Só na aba Casa') + sel('ninho', '6', 'Sábado', 'Só na aba Casa') + sel('ninho', '0', 'Domingo', 'Só na aba Casa')) +
@@ -503,7 +503,7 @@ async function skipDialog(key) {
       const et = r === 'acabou' ? String(f.get('et') || '') : '';
       if (et) { rec.p = et; if (cur?.p === et && cur.et) rec.et = cur.et; }
       saveSkip(key, rec);
-      if (et && f.get('addlist') && !rec.et) sb.rpc('compasso_repor', { p_product_id: et, p_note: 'Acabou: ' + name + ' (' + fmtDay(d) + ') — registrado no Compasso' }).then(({ data, error }) => {
+      if (et && f.get('addlist') && !rec.et) sb.rpc('compasso_repor', { p_product_id: et, p_note: 'Acabou: ' + name + ' (' + fmtDay(d) + ') — registrado no Sequência' }).then(({ data, error }) => {
         if (error) { status('Não consegui pôr no Etiqueta: ' + esc(error.message)); return; }
         setMark(d, mk, { ...rec, et: data });
         status(data === 'already' ? 'Já estava na lista do Etiqueta' : 'Adicionado à lista de compras do Etiqueta');
@@ -727,7 +727,7 @@ document.addEventListener('change', async e => {
   if (el.dataset.place) { const s = el.dataset.place, k = el.dataset.key, v = el.value; change(st => { if (v) st.placement[s][k] = v; else delete st.placement[s][k]; }); }
   else if (el.id === 'csvfile' && el.files[0]) { try { $('csvmsg').textContent = await importCsv(el.files[0], $('csvblock').value); } catch (err) { $('csvmsg').textContent = err.message; } }
   else if (el.id === 'importfile' && el.files[0]) {
-    try { const j = JSON.parse(await el.files[0].text()); const d = j && j.app === 'compasso' ? j.data : j; if (!valid(d)) throw new Error('Arquivo incompatível com o Compasso. Nada foi alterado.'); if (!confirm('Substituir toda a rotina pelo backup?')) return; const fresh = normalize(clone(d)); change(s => { Object.keys(s).forEach(k => delete s[k]); Object.assign(s, clone(fresh)); }); alert('Backup importado.'); }
+    try { const j = JSON.parse(await el.files[0].text()); const d = j && j.app === 'compasso' ? j.data : j; if (!valid(d)) throw new Error('Arquivo incompatível com o Sequência. Nada foi alterado.'); if (!confirm('Substituir toda a rotina pelo backup?')) return; const fresh = normalize(clone(d)); change(s => { Object.keys(s).forEach(k => delete s[k]); Object.assign(s, clone(fresh)); }); alert('Backup importado.'); }
     catch (err) { alert(err.message); } finally { el.value = ''; }
   }
 });
@@ -746,7 +746,7 @@ $('signup').onclick = async () => {
 $('google').onclick = async () => { try { const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } }); if (error) throw error; } catch (err) { $('loginmsg').textContent = err.message; } };
 $('logout').onclick = async () => {
   if (saving || ops.length) { alert('Aguarde terminar de salvar.'); return; }
-  if (AUTH_KEY !== OWN_KEY) { if (!confirm('Sair do Compasso? Você continua conectada nos outros apps.')) return; localStorage.setItem('compasso-no-share', '1'); location.reload(); return; }
+  if (AUTH_KEY !== OWN_KEY) { if (!confirm('Sair do Sequência? Você continua conectada nos outros apps.')) return; localStorage.setItem('compasso-no-share', '1'); location.reload(); return; }
   await sb.auth.signOut(); location.reload();
 };
 
