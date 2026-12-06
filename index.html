@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f8f3e7">
-<meta name="compasso-version" content="11">
+<meta name="compasso-version" content="12">
 <title>Compasso · Rotinas</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -110,14 +110,14 @@ legend{font-size:13px;color:var(--muted);padding:0 4px}
 .filebtn{display:inline-block;margin:4px 0;padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px;cursor:pointer}
 .num{display:inline-block;min-width:22px;margin-right:6px;padding:0 5px;border-radius:7px;background:var(--soft);color:var(--muted);font-size:11px;font-weight:600;text-align:center;vertical-align:1px}.it.kid .num{min-width:28px}
 /* ---- paleta Vitrola ---- */
-body{background:radial-gradient(ellipse at 15% -10%,#f8e9dc 0,transparent 40%),var(--bg) fixed}
+body{background:var(--bg)}
 button.primary{background:var(--rose);border-color:var(--rose);color:#30242a;font-weight:600}
-.hero{background:linear-gradient(125deg,#f8df83,#fffaf1 72%);border:1px solid #f0ce67;color:var(--ink)}
-.hero .daynav small{color:var(--muted)}
-.hero .daynav button{background:#fffaf1cc;border-color:#ead9a6;color:var(--ink)}
+.hero{background:var(--yellow);border:1px solid #f0ce67;color:var(--ink)}
+.hero .daynav small{color:#6b5a2a}
+.hero .daynav button{background:#fffaf1;border-color:#ecd07a;color:var(--ink)}
 .hero .daynav button.today{background:var(--charcoal);border-color:var(--charcoal);color:#fff}
-.hero .bar{background:#ffffffa8;border:1px solid #efe1b6}.hero .bar i{background:var(--ok)}.hero .bar i.x{background:var(--peach)}
-.hero .stats{color:var(--muted)}.hero .stats b{color:var(--ink)}
+.hero .bar{background:#fffaf1;border:0}.hero .bar i{background:var(--ok)}.hero .bar i.x{background:var(--peach)}
+.hero .stats{color:#5e5030}.hero .stats b{color:var(--ink)}
 .bar.thin i.x,.hist .bar i.x{background:var(--peach)}
 details.block{border-color:#e2dbcf;border-left:6px solid var(--rose)}
 details.block:nth-of-type(5n+2){border-left-color:var(--peach)}details.block:nth-of-type(5n+3){border-left-color:var(--yellow)}details.block:nth-of-type(5n+4){border-left-color:var(--sage)}details.block:nth-of-type(5n+5){border-left-color:var(--blue)}
@@ -163,6 +163,6 @@ nav#nav{z-index:5}nav#nav button{background:transparent;border:0;color:#cfc7b8;f
   <nav id="nav"></nav>
 </div>
 <dialog id="modal"></dialog>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
