@@ -292,7 +292,7 @@ function viewToday() {
   const blocks = plan(day), cur = currentBlockId(blocks);
   const total = blocks.reduce((n, x) => n + x.total, 0), done = blocks.reduce((n, x) => n + x.done, 0);
   const warn = ['ritual', 'cuidado', 'ninho'].filter(s => !src[s].ok).map(s => SRC[s] + ': ' + esc(src[s].err || 'não carregou')).join(' · ');
-  let h = '<div class="hero"><div class="daynav"><button data-a="prev" aria-label="Dia anterior">‹</button><div><b>' + esc(longDate(day)) + '</b><small>' + (day === today() ? 'Hoje' : '<button class="link" data-a="today">Voltar para hoje</button>') + '</small></div><button data-a="next" aria-label="Próximo dia">›</button></div>' +
+  let h = '<div class="hero"><div class="daynav"><button data-a="prev" aria-label="Dia anterior">‹</button><div><b>' + esc(longDate(day)) + '</b><small>' + (day === today() ? 'Hoje' : '<button class="today" data-a="today">Voltar para hoje</button>') + '</small></div><button data-a="next" aria-label="Próximo dia">›</button></div>' +
     '<div class="big">' + done + ' de ' + total + '</div><div class="bar"><i style="width:' + (total ? 100 * done / total : 0) + '%"></i></div>' + (warn ? '<p class="warn">Não consegui ler: ' + warn + '</p>' : '') + '</div>';
   if (!blocks.length) h += '<p class="empty">Nada planejado para este dia.</p>'; else h += '<small class="hint">Segure os seis pontinhos e arraste para mudar a ordem dentro do bloco.</small>';
   for (const x of blocks) {
@@ -341,7 +341,7 @@ function viewHouse() {
   const { today: all, late } = N.house(day), mine = e => houseWho === 'all' || e.owner === houseWho;
   const vis = all.filter(mine), lateVis = late.filter(mine), open = vis.filter(e => !e.done), done = vis.filter(e => e.done);
   const mins = o => all.filter(e => e.owner === o && !e.done).reduce((n, e) => n + (e.mins || 0), 0);
-  let h = '<div class="hero"><div class="daynav"><button data-a="prev" aria-label="Dia anterior">‹</button><div><b>' + esc(longDate(day)) + '</b><small>' + (day === today() ? 'Casa · hoje' : '<button class="link" data-a="today">Voltar para hoje</button>') + '</small></div><button data-a="next" aria-label="Próximo dia">›</button></div>' +
+  let h = '<div class="hero"><div class="daynav"><button data-a="prev" aria-label="Dia anterior">‹</button><div><b>' + esc(longDate(day)) + '</b><small>' + (day === today() ? 'Casa · hoje' : '<button class="today" data-a="today">Voltar para hoje</button>') + '</small></div><button data-a="next" aria-label="Próximo dia">›</button></div>' +
     '<div class="big">' + done.length + ' de ' + vis.length + '</div><div class="bar"><i style="width:' + (vis.length ? 100 * done.length / vis.length : 0) + '%"></i></div>' +
     '<div class="stats"><span>Jadi · <b>' + mins('J') + ' min</b> pendentes</span><span>Renan · <b>' + mins('R') + ' min</b> pendentes</span></div></div>' +
     '<div class="chips">' + [['J', 'Minhas'], ['R', 'Renan'], ['all', 'Todas']].map(([k, t]) => '<button data-a="who" data-id="' + k + '" class="' + (houseWho === k ? 'on' : '') + '">' + t + '</button>').join('') + '<a class="grow right" href="' + SRC_URL.ninho + '" target="_blank" rel="noopener">Abrir o Ninho</a></div>';
