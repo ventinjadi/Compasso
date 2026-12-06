@@ -49,6 +49,7 @@ function valid(d) {
 }
 function normalize(d) {
   d.pos = d.pos && typeof d.pos === 'object' ? d.pos : {};
+  d.housePos = d.housePos && typeof d.housePos === 'object' ? d.housePos : {};
   d.placement = d.placement || {}; for (const k of ['ritual', 'cuidado', 'ninho']) d.placement[k] = d.placement[k] || {};
   for (const i of d.items) { i.links = Array.isArray(i.links) ? i.links : []; i.note = i.note || ''; i.parent = i.parent || null; i.order = Number(i.order) || 0; }
   d.blocks.forEach((b, n) => { b.window = b.window || ''; b.order = Number.isFinite(b.order) ? b.order : n; });
@@ -302,7 +303,14 @@ function viewToday() {
   }
   return h;
 }
+function reorderHouse(keys) {
+  const hp = state.housePos || {}, base = new Map(N.catalog().map((t, n) => [t.id, 1000 + n]));
+  const ids = keys.map(k => Number(k.slice(2))), cur = ids.map(id => Number.isFinite(hp[id]) ? hp[id] : (base.get(id) ?? 9999)).sort((a, b) => a - b);
+  const val = {}; ids.forEach((id, n) => { val[id] = cur[n] + n * 1e-4; });
+  change(st => { st.housePos = st.housePos || {}; Object.assign(st.housePos, val); });
+}
 function reorder(blockId, keys) {
+  if (blockId === 'casa') return reorderHouse(keys);
   const x = plan(day).find(b => b.b.id === blockId); if (!x) return;
   const rows = [...x.list, ...x.tail], slots = rows.map(z => z.o).sort((a, b) => a - b);
   const known = new Set(rows.map(z => z.k)); keys = keys.filter(k => known.has(k)); if (keys.length !== rows.length) return;
@@ -337,7 +345,11 @@ function viewHouse() {
     '<div class="big">' + done.length + ' de ' + vis.length + '</div><div class="bar"><i style="width:' + (vis.length ? 100 * done.length / vis.length : 0) + '%"></i></div>' +
     '<div class="stats"><span>Jadi · <b>' + mins('J') + ' min</b> pendentes</span><span>Renan · <b>' + mins('R') + ' min</b> pendentes</span></div></div>' +
     '<div class="chips">' + [['J', 'Minhas'], ['R', 'Renan'], ['all', 'Todas']].map(([k, t]) => '<button data-a="who" data-id="' + k + '" class="' + (houseWho === k ? 'on' : '') + '">' + t + '</button>').join('') + '<a class="grow right" href="' + SRC_URL.ninho + '" target="_blank" rel="noopener">Abrir o Ninho</a></div>';
-  const section = (title, list, cls) => list.length ? '<section class="card list' + (cls ? ' ' + cls : '') + '"><h3>' + title + ' <small>' + list.length + '</small></h3>' + list.map(houseRow).join('') + '</section>' : '';
+  // ordem própria da Casa (pontinhos); sem ordem salva, segue a ordem do Ninho
+  const hp = state.housePos || {}, base = new Map(N.catalog().map((t, n) => [t.id, 1000 + n]));
+  const key = e => Number.isFinite(hp[e.id]) ? hp[e.id] : (base.get(e.id) ?? 9999);
+  const section = (title, list, cls) => list.length ? '<section class="card list' + (cls ? ' ' + cls : '') + '"><h3>' + title + ' <small>' + list.length + '</small></h3><div class="sortlist" data-block="casa">' + [...list].sort((a, b) => key(a) - key(b)).map(e => srow('n:' + e.id, houseRow(e))).join('') + '</div></section>' : '';
+  h += '<small class="hint">Segure os seis pontinhos e arraste para mudar a ordem.</small>';
   const morning = open.filter(e => e.morning), rest = open.filter(e => !e.morning);
   h += section('☀ Manhã', morning) + section('Pendências anteriores', lateVis, 'late');
   const rooms = [...new Set(rest.map(e => e.room))];
