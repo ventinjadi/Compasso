@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#3f4b3b">
-<meta name="compasso-version" content="2">
+<meta name="compasso-version" content="3">
 <title>Compasso · Rotinas</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -66,8 +66,8 @@ summary::-webkit-details-marker{display:none}
 .ok{color:var(--ok);font-size:13px;font-weight:600}.bad{color:#9b3324;font-size:13px}
 .hist{display:grid;grid-template-columns:100px 1fr 44px;align-items:center;gap:10px;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:8px 0}
 .hist .bar{background:var(--soft)}.hist .bar i{background:var(--accent)}.hist b{text-align:right}
-nav#nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px max(10px,calc(50% - 360px)) calc(8px + env(safe-area-inset-bottom));background:#fffdf8f2;border-top:1px solid var(--line);backdrop-filter:blur(6px)}
-nav#nav button{padding:10px 4px;font-size:14px}nav#nav button.on{background:var(--green);color:#fff;border-color:var(--green)}
+nav#nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:8px max(10px,calc(50% - 360px)) calc(8px + env(safe-area-inset-bottom));background:#fffdf8f2;border-top:1px solid var(--line);backdrop-filter:blur(6px)}
+nav#nav button{padding:10px 2px;font-size:13px}nav#nav button.on{background:var(--green);color:#fff;border-color:var(--green)}
 dialog{border:0;border-radius:18px;padding:0;width:min(560px,94vw);max-height:90dvh;background:var(--card);color:var(--ink)}
 dialog::backdrop{background:#2e2a2466}
 dialog form{padding:16px}
@@ -81,6 +81,16 @@ legend{font-size:13px;color:var(--muted);padding:0 4px}
 .err{color:#9b3324;font-size:13px;min-height:1em}
 #login{max-width:400px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px;text-align:center}
 #login img{width:72px;height:72px;border-radius:16px}#login form{text-align:left}#login .row{justify-content:center;margin-top:10px}
+.srow{display:flex;align-items:stretch;border-top:1px solid var(--line);background:var(--card)}.srow>.scol{flex:1;min-width:0}.srow .it{border-top:0;padding-left:4px}.srow .it.kid{border-top:1px solid var(--line);padding-left:34px}
+.handle{flex:0 0 30px;width:30px;border:0;border-radius:0;background:transparent;color:#a99f8f;padding:0;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.srow.dragging{background:#f1e7d6;box-shadow:0 6px 18px #2e2a2426;position:relative;z-index:2}.sorting,.sorting *{cursor:grabbing;user-select:none;-webkit-user-select:none}
+.sortlist>.sub{border-top:1px dashed var(--line)}
+.hint{display:block;font-size:12px;color:var(--muted);margin:0 2px 2px}
+.stats{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:#d5d9c9;margin-top:10px}.stats b{color:#fff}
+.chips{display:flex;gap:6px;align-items:center;margin:0 0 4px}.chips button.on{background:var(--green);color:#fff;border-color:var(--green)}.chips .right{text-align:right;font-size:13px}
+.card.list{padding:10px 0 0;overflow:hidden}.card.list h3{padding:0 14px 6px;margin:0}.card.list h3 small{display:inline;font-size:12px}
+.late{color:#9b5a1c;font-weight:600}.card.late h3{color:#9b5a1c}.card.donesec{opacity:.85}
+.who{font-size:11px;border-radius:8px;padding:2px 7px;background:var(--soft);font-weight:600}.who.R{background:#dfe7ee}.who.J{background:#f3dfd2}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -103,6 +113,6 @@ legend{font-size:13px;color:var(--muted);padding:0 4px}
   <nav id="nav"></nav>
 </div>
 <dialog id="modal"></dialog>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

@@ -40,7 +40,7 @@ const daysLabel = d => { const s = [...d].sort().join(','); if (s === '0,1,2,3,4
 
 /* ---------- estado do Compasso ---------- */
 let user = null, state = null, revision = null, day = today(), tab = 'Hoje', blocked = false;
-const empty = () => ({ v: 1, blocks: [], items: [], checks: {}, placement: { ritual: {}, cuidado: {}, ninho: {} } });
+const empty = () => ({ v: 1, blocks: [], items: [], checks: {}, pos: {}, placement: { ritual: {}, cuidado: {}, ninho: {} } });
 function valid(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.blocks) || !Array.isArray(d.items) || typeof d.checks !== 'object' || !d.checks) return false;
   if (!d.blocks.every(b => b && typeof b.id === 'string' && typeof b.name === 'string')) return false;
@@ -48,6 +48,7 @@ function valid(d) {
   return Object.keys(d.checks).every(k => DATE.test(k));
 }
 function normalize(d) {
+  d.pos = d.pos && typeof d.pos === 'object' ? d.pos : {};
   d.placement = d.placement || {}; for (const k of ['ritual', 'cuidado', 'ninho']) d.placement[k] = d.placement[k] || {};
   for (const i of d.items) { i.links = Array.isArray(i.links) ? i.links : []; i.note = i.note || ''; i.parent = i.parent || null; i.order = Number(i.order) || 0; }
   d.blocks.forEach((b, n) => { b.window = b.window || ''; b.order = Number.isFinite(b.order) ? b.order : n; });
@@ -166,7 +167,14 @@ const N = (() => {
   function entry(t, s) { const k = t.id + '@' + s; return { t, k, day: st().moves?.[k] || s, owner: owner(t, s), done: !!st().done?.[k] }; }
   function occurrences(s) { const out = []; for (const t of st().tasks) { if (t.disabled) continue; if (due(t, s)) { const e = entry(t, s); if (e.day === s) out.push(e); } for (const [k, v] of Object.entries(st().moves || {})) { if (v !== s) continue; const [id, b] = k.split('@'); if (+id === t.id && b !== s && due(t, b)) out.push(entry(t, b)); } } return out; }
   const freq = t => t.kind === 'daily' ? 'Diária' : t.kind === 'alt' ? 'Dia sim, dia não' : t.kind === 'weekly' ? (t.days.length === 1 ? 'Semanal' : t.days.length + 'x por semana') : t.kind === 'fortnight' ? 'Quinzenal' : t.kind === 'manual' ? 'Conforme fabricante' : ({ 1: 'Mensal', 2: 'Bimestral', 3: 'Trimestral', 6: 'Semestral', 12: 'Anual' })[t.period] || 'Periódica';
+  function pending(s) { if (s <= start) return []; const latest = new Map(); for (let d = start; d < s; d = addDays(d, 1)) for (const e of occurrences(d)) { if (e.done) latest.delete(e.t.id); else latest.set(e.t.id, e); } return [...latest.values()]; }
+  const view = (e, late) => ({ s: 'ninho', id: e.t.id, k: e.k, name: e.t.name, room: e.t.room, mins: e.t.mins, owner: e.owner, sub: e.t.room + ' · ' + e.t.mins + ' min · ' + freq(e.t), morning: e.t.periodOfDay === 'morning', done: e.done, late: late ? e.day : '' });
   return {
+    house(d) {
+      if (!src.ninho.ok) return { today: [], late: [] };
+      const all = occurrences(d), ids = new Set(all.map(e => e.t.id));
+      return { today: all.map(e => view(e)), late: d <= today() ? pending(d).filter(e => !ids.has(e.t.id)).map(e => view(e, true)) : [] };
+    },
     entries(d) {
       if (!src.ninho.ok) return [];
       return occurrences(d).filter(e => e.owner === 'J').map(e => ({ s: 'ninho', id: e.t.id, k: e.k, name: e.t.name, room: e.t.room, sub: e.t.room + ' · ' + e.t.mins + ' min' + ' · ' + freq(e.t), morning: e.t.periodOfDay === 'morning', done: e.done }));
@@ -231,7 +239,11 @@ function plan(d) {
     else target = (w === 0 || w === 6) ? (state.placement.ninho[String(w)] || state.placement.ninho.weekday) : e.morning ? state.placement.ninho.morning : state.placement.ninho.weekday;
     if (target) find(target).extras.push(e);
   }
+  const pos = state.pos || {};
   for (const x of blocks) {
+    x.list = [...x.rows.map(r => ({ k: 'i:' + r.i.id, o: r.i.order, r })), ...x.extras.filter(e => Number.isFinite(pos[linkKey(e)])).map(e => ({ k: linkKey(e), o: pos[linkKey(e)], e }))].sort((a, b) => a.o - b.o);
+    const base = Math.max(-1, ...state.items.filter(i => i.block === x.b.id).map(i => i.order), ...x.list.map(z => z.o)) + 1;
+    x.tail = x.extras.filter(e => !Number.isFinite(pos[linkKey(e)])).map((e, n) => ({ k: linkKey(e), o: base + n, e }));
     const flat = x.rows.flatMap(r => [r, ...(r.kids || [])]);
     const req = x.extras.filter(e => !e.optional);
     x.total = flat.length + req.length; x.done = flat.filter(r => r.done).length + req.filter(e => e.done).length;
@@ -281,15 +293,24 @@ function viewToday() {
   const warn = ['ritual', 'cuidado', 'ninho'].filter(s => !src[s].ok).map(s => SRC[s] + ': ' + esc(src[s].err || 'não carregou')).join(' · ');
   let h = '<div class="hero"><div class="daynav"><button data-a="prev" aria-label="Dia anterior">‹</button><div><b>' + esc(longDate(day)) + '</b><small>' + (day === today() ? 'Hoje' : '<button class="link" data-a="today">Voltar para hoje</button>') + '</small></div><button data-a="next" aria-label="Próximo dia">›</button></div>' +
     '<div class="big">' + done + ' de ' + total + '</div><div class="bar"><i style="width:' + (total ? 100 * done / total : 0) + '%"></i></div>' + (warn ? '<p class="warn">Não consegui ler: ' + warn + '</p>' : '') + '</div>';
-  if (!blocks.length) h += '<p class="empty">Nada planejado para este dia.</p>';
+  if (!blocks.length) h += '<p class="empty">Nada planejado para este dia.</p>'; else h += '<small class="hint">Segure os seis pontinhos e arraste para mudar a ordem dentro do bloco.</small>';
   for (const x of blocks) {
     const isOpen = open[day + x.b.id] ?? (x.b.id === cur || (cur === null && x.done < x.total));
     h += '<details class="block' + (x.b.id === cur ? ' now' : '') + (x.total && x.done === x.total ? ' full' : '') + '" data-block="' + esc(x.b.id) + '"' + (isOpen ? ' open' : '') + '><summary><span class="bt">' + esc(x.b.name) + (x.b.id === cur ? ' <em>agora</em>' : '') + '<small>' + esc(x.b.window) + '</small></span><span class="cnt">' + x.done + '/' + x.total + '</span></summary><div class="bar thin"><i style="width:' + (x.total ? 100 * x.done / x.total : 0) + '%"></i></div>' +
-      x.rows.map(r => rowHtml(r)).join('') +
-      (x.extras.length ? '<div class="sub">Também hoje, dos seus apps</div>' + x.extras.map(extraHtml).join('') : '') + '</details>';
+      '<div class="sortlist" data-block="' + esc(x.b.id) + '">' + x.list.map(z => srow(z.k, z.r ? rowHtml(z.r) : extraHtml(z.e))).join('') +
+      (x.tail.length ? '<div class="sub">Também hoje, dos seus apps</div>' + x.tail.map(z => srow(z.k, extraHtml(z.e))).join('') : '') + '</div></details>';
   }
   return h;
 }
+function reorder(blockId, keys) {
+  const x = plan(day).find(b => b.b.id === blockId); if (!x) return;
+  const rows = [...x.list, ...x.tail], slots = rows.map(z => z.o).sort((a, b) => a - b);
+  const known = new Set(rows.map(z => z.k)); keys = keys.filter(k => known.has(k)); if (keys.length !== rows.length) return;
+  const val = {}; keys.forEach((k, n) => { val[k] = slots[n] + n * 1e-4; });
+  change(s => { s.pos = s.pos || {}; for (const [k, o] of Object.entries(val)) { if (k.startsWith('i:')) { const it = s.items.find(i => i.id === k.slice(2)); if (it) it.order = o; } else s.pos[k] = o; } });
+}
+const HANDLE = '<button type="button" class="handle" aria-label="Arrastar para mudar a ordem"><svg viewBox="0 0 10 16" width="10" height="16"><g fill="currentColor"><circle cx="2" cy="2" r="1.6"/><circle cx="8" cy="2" r="1.6"/><circle cx="2" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="2" cy="14" r="1.6"/><circle cx="8" cy="14" r="1.6"/></g></svg></button>';
+const srow = (k, inner) => '<div class="srow" data-key="' + esc(k) + '">' + HANDLE + '<div class="scol">' + inner + '</div></div>';
 function viewRoutine() {
   let h = '<div class="row"><h2 class="grow">Sua rotina</h2><button data-a="newblock">+ Bloco</button></div><p class="muted">A ordem e os dias vêm da sua checklist diária do Todoist. Toque num item para mudar nome, dias, ordem ou vínculo com Ritual, Cuidado e Ninho.</p>';
   for (const b of blocksSorted()) {
@@ -302,15 +323,38 @@ function viewRoutine() {
   h += '<section class="card"><h3>Backup</h3><div class="row"><button data-a="export">Exportar backup</button><button data-a="import">Importar backup</button><input type="file" id="importfile" accept="application/json,.json" hidden></div></section>';
   return h;
 }
+let houseWho = 'J';
+const NAMES = { J: 'Jadi', R: 'Renan' };
+function houseRow(e) {
+  return '<label class="it' + (e.done ? ' done' : '') + '"><input type="checkbox" data-house="' + esc(e.k) + '"' + (e.done ? ' checked' : '') + '>' + art(e) + '<span class="nm"><b>' + esc(e.name) + '</b><small>' + chip('ninho', 'Ninho') + esc(e.sub) + (e.late ? ' · <span class="late">desde ' + esc(short(e.late)) + '</span>' : '') + '</small></span>' + (houseWho === 'all' ? '<span class="who ' + e.owner + '">' + esc(NAMES[e.owner] || e.owner) + '</span>' : '') + '</label>';
+}
+function viewHouse() {
+  if (!src.ninho.ok) return '<h2>Casa</h2><p class="warn">Não consegui ler o Ninho: ' + esc(src.ninho.err || 'sem conexão') + '</p><p><button data-a="reload">Tentar de novo</button></p>';
+  const { today: all, late } = N.house(day), mine = e => houseWho === 'all' || e.owner === houseWho;
+  const vis = all.filter(mine), lateVis = late.filter(mine), open = vis.filter(e => !e.done), done = vis.filter(e => e.done);
+  const mins = o => all.filter(e => e.owner === o && !e.done).reduce((n, e) => n + (e.mins || 0), 0);
+  let h = '<div class="hero"><div class="daynav"><button data-a="prev" aria-label="Dia anterior">‹</button><div><b>' + esc(longDate(day)) + '</b><small>' + (day === today() ? 'Casa · hoje' : '<button class="link" data-a="today">Voltar para hoje</button>') + '</small></div><button data-a="next" aria-label="Próximo dia">›</button></div>' +
+    '<div class="big">' + done.length + ' de ' + vis.length + '</div><div class="bar"><i style="width:' + (vis.length ? 100 * done.length / vis.length : 0) + '%"></i></div>' +
+    '<div class="stats"><span>Jadi · <b>' + mins('J') + ' min</b> pendentes</span><span>Renan · <b>' + mins('R') + ' min</b> pendentes</span></div></div>' +
+    '<div class="chips">' + [['J', 'Minhas'], ['R', 'Renan'], ['all', 'Todas']].map(([k, t]) => '<button data-a="who" data-id="' + k + '" class="' + (houseWho === k ? 'on' : '') + '">' + t + '</button>').join('') + '<a class="grow right" href="' + SRC_URL.ninho + '" target="_blank" rel="noopener">Abrir o Ninho</a></div>';
+  const section = (title, list, cls) => list.length ? '<section class="card list' + (cls ? ' ' + cls : '') + '"><h3>' + title + ' <small>' + list.length + '</small></h3>' + list.map(houseRow).join('') + '</section>' : '';
+  const morning = open.filter(e => e.morning), rest = open.filter(e => !e.morning);
+  h += section('☀ Manhã', morning) + section('Pendências anteriores', lateVis, 'late');
+  const rooms = [...new Set(rest.map(e => e.room))];
+  h += rooms.map(r => section((ROOM[r] || '🏠') + ' ' + esc(r), rest.filter(e => e.room === r))).join('');
+  if (!open.length && !lateVis.length) h += '<p class="empty">Nada pendente na casa neste dia.</p>';
+  h += section('Concluídas', done, 'donesec');
+  return h;
+}
 function viewSources() {
-  const blockOpts = v => '<option value="">Não mostrar</option>' + blocksSorted().map(b => '<option value="' + esc(b.id) + '"' + (b.id === v ? ' selected' : '') + '>' + esc(b.name) + '</option>').join('');
-  const sel = (s, k, label) => '<label>' + esc(label) + '<select data-place="' + s + '" data-key="' + esc(k) + '">' + blockOpts(state.placement[s][k]) + '</select></label>';
+  const blockOpts = (v, none) => '<option value="">' + (none || 'Não mostrar') + '</option>' + blocksSorted().map(b => '<option value="' + esc(b.id) + '"' + (b.id === v ? ' selected' : '') + '>' + esc(b.name) + '</option>').join('');
+  const sel = (s, k, label, none) => '<label>' + esc(label) + '<select data-place="' + s + '" data-key="' + esc(k) + '">' + blockOpts(state.placement[s][k], none) + '</select></label>';
   const card = (s, desc, body) => '<section class="card"><div class="row"><h3 class="grow">' + SRC[s] + '</h3>' + (src[s].ok ? '<span class="ok">Conectado</span>' : '<span class="bad">' + esc(src[s].err || 'Sem conexão') + '</span>') + '</div><p class="muted">' + desc + '</p>' + body + '<p><a href="' + SRC_URL[s] + '" target="_blank" rel="noopener">Abrir o ' + SRC[s] + '</a></p></section>';
   const cuidadoGroups = ['Ao acordar', 'Após o café da manhã', 'Manhã · Banho', 'Manhã · Fora do banho', 'Após o almoço', 'Antes do banho noturno', 'Noite · Banho', 'Noite · Fora do banho', 'Cuidados semanais', 'Cuidados periódicos', 'Cuidados personalizados'];
   return '<h2>De onde vêm as informações</h2><p class="muted">O Compasso lê as etapas do Ritual, os cuidados do Cuidado e as suas tarefas da casa no Ninho. Ao marcar aqui, a marcação também vai para o app de origem. O que já está vinculado a um item da rotina aparece junto dele; o resto entra no bloco escolhido abaixo.</p>' +
     card('ritual', 'Etapas de pele, corpo e cabelo, com produto e foto.', sel('ritual', 'Pré-academia', 'Pré-academia') + sel('ritual', 'Manhã', 'Pós-academia') + sel('ritual', 'Noite', 'Noite')) +
     card('cuidado', 'Higiene, lentes, rodízio de esfoliação e depilação, cuidados semanais e periódicos.', cuidadoGroups.map(g => sel('cuidado', g, g)).join('')) +
-    card('ninho', 'Só as tarefas da casa que ficam com você (Jadi) no dia.', sel('ninho', 'morning', 'Tarefas da manhã (☀)') + sel('ninho', 'weekday', 'Demais tarefas, seg. a sex.') + sel('ninho', '6', 'Sábado') + sel('ninho', '0', 'Domingo')) +
+    card('ninho', 'As tarefas da casa ficam na aba Casa. Itens da rotina vinculados ao Ninho (como lavar a louça) continuam no Hoje. Se quiser, suas tarefas do Ninho também podem aparecer num bloco do Hoje:', sel('ninho', 'morning', 'Tarefas da manhã (☀)', 'Só na aba Casa') + sel('ninho', 'weekday', 'Demais tarefas, seg. a sex.', 'Só na aba Casa') + sel('ninho', '6', 'Sábado', 'Só na aba Casa') + sel('ninho', '0', 'Domingo', 'Só na aba Casa')) +
     '<p><button data-a="reload">Recarregar dados dos apps</button></p>';
 }
 function viewHistory() {
@@ -322,10 +366,10 @@ function viewHistory() {
   return h + '</section>';
 }
 function render() {
-  if (!user || !state) return;
-  $('nav').innerHTML = ['Hoje', 'Rotina', 'Apps', 'Histórico'].map(t => '<button data-tab="' + t + '" class="' + (tab === t ? 'on' : '') + '">' + t + '</button>').join('');
+  if (!user || !state || drag) return;
+  $('nav').innerHTML = ['Hoje', 'Casa', 'Rotina', 'Apps', 'Histórico'].map(t => '<button data-tab="' + t + '" class="' + (tab === t ? 'on' : '') + '">' + t + '</button>').join('');
   const keep = window.scrollY, el = $('content');
-  el.innerHTML = tab === 'Hoje' ? viewToday() : tab === 'Rotina' ? viewRoutine() : tab === 'Apps' ? viewSources() : viewHistory();
+  el.innerHTML = tab === 'Hoje' ? viewToday() : tab === 'Casa' ? viewHouse() : tab === 'Rotina' ? viewRoutine() : tab === 'Apps' ? viewSources() : viewHistory();
   window.scrollTo(0, keep);
 }
 
@@ -446,6 +490,7 @@ document.addEventListener('click', e => {
   if (a === 'prev') { day = addDays(day, -1); render(); }
   else if (a === 'next') { day = addDays(day, 1); render(); }
   else if (a === 'today') { day = today(); render(); }
+  else if (a === 'who') { houseWho = id; render(); }
   else if (a === 'goto') { day = id; tab = 'Hoje'; window.scrollTo(0, 0); render(); }
   else if (a === 'newitem') itemDialog(null, id);
   else if (a === 'edititem') itemDialog(state.items.find(i => i.id === id));
@@ -455,11 +500,33 @@ document.addEventListener('click', e => {
   else if (a === 'export') { const blob = new Blob([JSON.stringify({ app: 'compasso', exported: new Date().toISOString(), data: state }, null, 2)], { type: 'application/json' }); const l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = 'compasso-backup-' + today() + '.json'; l.click(); }
   else if (a === 'import') $('importfile').click();
 });
+let drag = null;
+document.addEventListener('pointerdown', e => {
+  const hd = e.target.closest('.handle'); if (!hd) return;
+  e.preventDefault(); const row = hd.closest('.srow'), list = row.parentNode;
+  drag = { row, list, id: e.pointerId }; row.classList.add('dragging'); list.classList.add('sorting');
+  try { hd.setPointerCapture(e.pointerId); } catch {}
+});
+document.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return; e.preventDefault();
+  const y = e.clientY, rows = [...drag.list.querySelectorAll(':scope > .srow, :scope > .sub')].filter(r => r !== drag.row);
+  const next = rows.find(r => { const b = r.getBoundingClientRect(); return y < b.top + b.height / 2; });
+  if (next) { if (drag.row.nextElementSibling !== next) drag.list.insertBefore(drag.row, next); } else if (drag.list.lastElementChild !== drag.row) drag.list.appendChild(drag.row);
+  if (y < 70) window.scrollBy(0, -14); else if (y > innerHeight - 110) window.scrollBy(0, 14);
+}, { passive: false });
+function endDrag(e) {
+  if (!drag || (e && e.pointerId !== drag.id)) return;
+  const { row, list } = drag; drag = null; row.classList.remove('dragging'); list.classList.remove('sorting');
+  reorder(list.dataset.block, [...list.querySelectorAll(':scope > .srow')].map(r => r.dataset.key));
+}
+document.addEventListener('pointerup', endDrag); document.addEventListener('pointercancel', endDrag);
+document.addEventListener('click', e => { if (e.target.closest('.handle')) e.preventDefault(); }, true);
 document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details.block')) open[day + d.dataset.block] = d.open; }, true);
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.item) toggleItem(el.dataset.item, el.checked);
   else if (el.dataset.src) toggleExtra(el.dataset.src, el.dataset.sid, el.checked);
+  else if (el.dataset.house) { const h = N.house(day), e = [...h.today, ...h.late].find(x => x.k === el.dataset.house); if (e) { busy++; status('Marcando no Ninho…'); await writeSource(e, el.checked); busy--; render(); status(el.checked ? 'Marcado no Ninho' : 'Desmarcado no Ninho'); } }
   else if (el.dataset.place) { const s = el.dataset.place, k = el.dataset.key, v = el.value; change(st => { if (v) st.placement[s][k] = v; else delete st.placement[s][k]; }); }
   else if (el.id === 'csvfile' && el.files[0]) { try { $('csvmsg').textContent = await importCsv(el.files[0], $('csvblock').value); } catch (err) { $('csvmsg').textContent = err.message; } }
   else if (el.id === 'importfile' && el.files[0]) {
