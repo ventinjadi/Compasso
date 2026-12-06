@@ -93,7 +93,7 @@ const R = {
       return { s: 'ritual', id: t.id, name: p.name, sub: (t.period === 'Manhã' ? 'Pós-academia' : t.period) + (t.note ? ' · ' + t.note : ''), group: t.period, optional: t.mode === 'optional', photo: p.photo || '', done: !!src.ritual.data.checks?.[d]?.[t.id] };
     });
   },
-  catalog() { return (src.ritual.data?.steps || []).map(t => ({ s: 'ritual', id: t.id, name: (R.product(t.product)?.name || 'Produto removido'), sub: (t.period === 'Manhã' ? 'Pós-academia' : t.period) + ' · ' + (t.mode === 'optional' ? 'opcional' : daysLabel(t.days || [])) })); },
+  catalog() { return (src.ritual.data?.steps || []).map(t => ({ s: 'ritual', id: t.id, photo: R.product(t.product)?.photo || '', name: (R.product(t.product)?.name || 'Produto removido'), sub: (t.period === 'Manhã' ? 'Pós-academia' : t.period) + ' · ' + (t.mode === 'optional' ? 'opcional' : daysLabel(t.days || [])) })); },
   async set(d, e, val) {
     const id = e.id;
     for (let a = 0; a < 4; a++) {
@@ -135,16 +135,17 @@ const C = (() => {
     return g;
   }
   function key(i, s) { if (i === 0 && s === 'Higienizar as mãos e colocar as lentes') return '0-Higienizar as mãos antes de colocar as lentes de contato'; if (byToken(s)) return s; if (i === 1) return '0-Escovar os dentes'; if (i === 5) return 'lens-pre-' + s; if (i === 7 && s === 'Listerine') return '5-Listerine (separado da escovação)'; return (i === 0 ? 0 : i < 5 ? i - 1 : i - 2) + '-' + s; }
+  function icon(s) { const h = byToken(s); if (h) return Number.isInteger(h.data.icon) && h.data.icon >= 0 && h.data.icon < 16 ? h.data.icon : 'health'; s = String(s).toLowerCase(); if (s.includes('estojo')) return 7; if (s.includes('lentes')) return 6; if (s.includes('rasp') || s.includes('língua')) return 1; if (s.includes('fio dental')) return 'floss'; if (s.includes('dentes') || s.includes('escova de dentes')) return 2; if (s.includes('listerine')) return 3; if (s.includes('cotonete')) return 4; if (s.includes('desodorante')) return 5; if (s.includes('esfoliar')) return 8; if (s.includes('óleo')) return 9; if (s.includes('depil') || s.includes('lâmina')) return 10; if (s.includes('manicure')) return 11; if (s.includes('pedicure')) return 12; if (s.includes('limpeza de pele')) return 13; if (s.includes('óculos')) return 14; if (s.includes('podóloga') || s.includes('pés')) return 15; if (s.includes('lavar o rosto')) return 0; if (s.includes('pentes')) return 'brush'; if (s.includes('sobrancelhas')) return 'brow'; return 'health'; }
   return {
     entries(d) {
       if (!src.cuidado.ok) return [];
       const out = [];
-      routines(d).forEach(([group, items], i) => items.forEach(s => { const k = key(i, s); out.push({ s: 'cuidado', id: oid(group, s), key: k, name: name(s), sub: group, group, done: recs().some(r => r.kind === 'task' && r.day === d && r.data?.key === k) }); }));
+      routines(d).forEach(([group, items], i) => items.forEach(s => { const k = key(i, s); out.push({ s: 'cuidado', id: oid(group, s), key: k, name: name(s), sub: group, group, icon: icon(s), done: recs().some(r => r.kind === 'task' && r.day === d && r.data?.key === k) }); }));
       return out;
     },
     catalog() {
       const all = new Map();
-      for (let j = 0; j < 14; j++) { const d = addDays('2026-11-29', j); routines(d, true).forEach(([group, items]) => items.forEach(s => { const id = oid(group, s); if (!all.has(id)) all.set(id, { s: 'cuidado', id, name: slot(s) === 'Esfoliar' ? 'Esfoliar (rodízio de áreas)' : slot(s) === 'Óleo no banho' ? 'Óleo no banho (rodízio)' : slot(s) === 'Depilar região' ? 'Depilação (rodízio)' : name(s), sub: group }); })); }
+      for (let j = 0; j < 14; j++) { const d = addDays('2026-11-29', j); routines(d, true).forEach(([group, items]) => items.forEach(s => { const id = oid(group, s); if (!all.has(id)) all.set(id, { s: 'cuidado', id, icon: icon(s), name: slot(s) === 'Esfoliar' ? 'Esfoliar (rodízio de áreas)' : slot(s) === 'Óleo no banho' ? 'Óleo no banho (rodízio)' : slot(s) === 'Depilar região' ? 'Depilação (rodízio)' : name(s), sub: group }); })); }
       return [...all.values()];
     },
     async set(d, e, val) {
@@ -168,9 +169,9 @@ const N = (() => {
   return {
     entries(d) {
       if (!src.ninho.ok) return [];
-      return occurrences(d).filter(e => e.owner === 'J').map(e => ({ s: 'ninho', id: e.t.id, k: e.k, name: e.t.name, sub: e.t.room + ' · ' + e.t.mins + ' min', morning: e.t.periodOfDay === 'morning', done: e.done }));
+      return occurrences(d).filter(e => e.owner === 'J').map(e => ({ s: 'ninho', id: e.t.id, k: e.k, name: e.t.name, room: e.t.room, sub: e.t.room + ' · ' + e.t.mins + ' min' + ' · ' + freq(e.t), morning: e.t.periodOfDay === 'morning', done: e.done }));
     },
-    catalog() { return (st()?.tasks || []).filter(t => !t.disabled && t.owner !== 'R').map(t => ({ s: 'ninho', id: t.id, name: t.name, sub: t.room + ' · ' + freq(t) + (t.owner === 'A' ? ' · alternada' : '') })); },
+    catalog() { return (st()?.tasks || []).filter(t => !t.disabled && t.owner !== 'R').map(t => ({ s: 'ninho', id: t.id, room: t.room, name: t.name, sub: t.room + ' · ' + freq(t) + (t.owner === 'A' ? ' · alternada' : '') })); },
     async set(d, e, val) {
       for (let a = 0; a < 4; a++) {
         const r = await sb.from('ninho_state').select('data,version').eq('household_id', src.ninho.home).maybeSingle();
@@ -194,9 +195,15 @@ async function loadSources() {
     (async () => { const h = await sb.from('ninho_households').select('owner_id,member_id'); if (h.error) throw h.error; const row = (h.data || []).find(x => x.member_id === user.id) || (h.data || [])[0]; if (!row) throw new Error('Nenhuma casa no Ninho'); src.ninho.home = row.owner_id; const q = await sb.from('ninho_state').select('data,version').eq('household_id', row.owner_id).maybeSingle(); if (q.error) throw q.error; if (!q.data || !Array.isArray(q.data.data?.tasks)) throw new Error('Casa sem tarefas'); src.ninho.data = q.data.data; src.ninho.version = q.data.version; })().then(() => { src.ninho.ok = true; src.ninho.err = ''; }, e => { src.ninho.ok = false; src.ninho.err = e.message; })
   ];
   await Promise.all(jobs);
+  catCache = null;
 }
 
 /* ---------- montagem do dia ---------- */
+let catCache = null;
+function catalogEntry(l) {
+  if (!catCache) { catCache = new Map(); for (const x of [...(src.ritual.ok ? R.catalog() : []), ...(src.cuidado.ok ? C.catalog() : []), ...(src.ninho.ok ? N.catalog() : [])]) catCache.set(linkKey(x), x); }
+  return catCache.get(linkKey(l));
+}
 const blocksSorted = () => [...state.blocks].sort((a, b) => a.order - b.order);
 const linkKey = l => l.s + ':' + l.id;
 function plan(d) {
@@ -211,7 +218,7 @@ function plan(d) {
   for (const i of due) {
     const ent = i.links.map(l => byKey.get(linkKey(l))).filter(Boolean);
     const done = !!checks[i.id] || (ent.length > 0 && ent.every(e => e.done));
-    const row = { i, ent, done };
+    const row = { i, ent, done, linksAll: i.links.map(l => catalogEntry(l)).filter(Boolean) };
     const bx = blocks.find(x => x.b.id === i.block); if (!bx) continue;
     if (i.parent) { const p = bx.rows.find(r => r.i.id === i.parent); if (p) { (p.kids = p.kids || []).push(row); continue; } }
     bx.rows.push(row);
@@ -240,16 +247,33 @@ function currentBlockId(blocks) {
 }
 
 /* ---------- telas ---------- */
-const thumb = e => e.photo ? '<img class="th" src="' + esc(e.photo) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '';
+const CARE_EXTRA = { floss: '<rect x="12" y="15" width="40" height="38" rx="10" fill="#d9c5e8"/><path d="M12 26h40M24 15V8h18v7" fill="none"/><path d="M39 8q20-10 18 13" fill="none"/><circle cx="32" cy="38" r="8" fill="#fffaf3"/>', brush: '<g transform="rotate(28 32 32)"><rect x="26" y="34" width="12" height="25" rx="6" fill="#d7a9ae"/><rect x="17" y="5" width="30" height="34" rx="10" fill="#c0d7c5"/><path d="M24 12v20m8-22v24m8-22v20" fill="none"/></g>', brow: '<path d="M9 28q16-14 42-5-23-2-39 11Z" fill="#ad8b76"/><path d="M13 41q18-13 36 0-19 12-36 0Z" fill="#fffaf3"/><circle cx="31" cy="41" r="5" fill="#96afba"/>', health: '<path d="M32 54C23 46 7 34 9 21 11 8 25 9 32 19 39 9 53 8 55 21 57 34 41 46 32 54Z" fill="#e6b1b1"/><path d="M21 31h22M32 20v22" fill="none" stroke="#fffaf3" stroke-width="5"/>' };
+const ROOM = { 'Banheiro': '🛁', 'Quarto': '🛏️', 'Sala': '🛋️', 'Cozinha': '🍽️', 'Área de serviço': '🧺', 'Varanda': '🪴', 'Casa toda': '🏠' };
+const EMOJI_END = /\s*((?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Emoji_Component}|‍|️)+)\s*$/u;
+const splitEmoji = n => { const m = String(n).match(EMOJI_END); return m && /\p{Extended_Pictographic}/u.test(m[1]) ? [n.slice(0, m.index).trim(), m[1]] : [n, '']; };
+function art(e) {
+  if (!e) return '<span class="th empty"></span>';
+  if (e.s === 'ritual') return e.photo ? '<span class="th"><img src="' + esc(e.photo) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.textContent=\'✦\'"></span>' : '<span class="th">✦</span>';
+  if (e.s === 'cuidado') { const k = e.icon; if (Number.isInteger(k)) return '<span class="th care" style="background-position:' + (k % 4) * 100 / 3 + '% ' + Math.floor(k / 4) * 100 / 3 + '%"></span>'; return '<span class="th"><svg viewBox="0 0 64 64" fill="none" stroke="#344b40" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">' + (CARE_EXTRA[k] || CARE_EXTRA.health) + '</svg></span>'; }
+  if (e.s === 'ninho') return '<span class="th emo">' + (ROOM[e.room] || '🏠') + '</span>';
+  if (e.s === 'emoji') return '<span class="th emo">' + esc(e.emoji) + '</span>';
+  return '<span class="th empty"></span>';
+}
 const chip = (s, t) => '<span class="src ' + s + '">' + esc(t) + '</span>';
 let open = {};
 function rowHtml(r, kid) {
-  const tags = r.ent.map(e => chip(e.s, SRC[e.s] + ' · ' + e.name + (e.done ? ' ✓' : ''))).join('');
+  const [title, emoji] = splitEmoji(r.i.name);
+  // imagem: a do item vinculado (foto do Ritual, ilustração do Cuidado, cômodo do Ninho); se não houver, o emoji do Todoist
+  const lead = r.ent.find(e => e.s === 'ritual' && e.photo) || r.ent.find(e => e.s === 'cuidado') || r.ent[0] || (r.linksAll[0] || null);
+  const pic = lead ? art(lead) : art(emoji ? { s: 'emoji', emoji } : null);
+  const desc = r.ent.length
+    ? r.ent.map(e => chip(e.s, SRC[e.s] + (e.done ? ' ✓' : '')) + esc(e.name) + (e.sub ? ' · ' + esc(e.sub) : '')).join('<br>')
+    : chip('rotina', 'Rotina') + esc(daysLabel(r.i.days)) + (r.i.note ? ' · ' + esc(r.i.note) : '');
   const k = (r.kids || []).map(x => rowHtml(x, true)).join('');
-  return '<label class="it' + (kid ? ' kid' : '') + (r.done ? ' done' : '') + '"><input type="checkbox" data-item="' + esc(r.i.id) + '"' + (r.done ? ' checked' : '') + '><span class="nm">' + esc(r.i.name) + (r.i.note ? '<small>' + esc(r.i.note) + '</small>' : '') + (tags ? '<span class="tags">' + tags + '</span>' : '') + '</span></label>' + k;
+  return '<label class="it' + (kid ? ' kid' : '') + (r.done ? ' done' : '') + '"><input type="checkbox" data-item="' + esc(r.i.id) + '"' + (r.done ? ' checked' : '') + '>' + pic + '<span class="nm"><b>' + esc(title) + '</b>' + (r.ent.length && r.i.note ? '<small>' + esc(r.i.note) + '</small>' : '') + '<small>' + desc + '</small></span></label>' + k;
 }
 function extraHtml(e) {
-  return '<label class="it extra' + (e.done ? ' done' : '') + '">' + '<input type="checkbox" data-src="' + e.s + '" data-sid="' + esc(String(e.id)) + '"' + (e.done ? ' checked' : '') + '>' + thumb(e) + '<span class="nm">' + esc(e.name) + '<small>' + chip(e.s, SRC[e.s]) + (e.optional ? ' Opcional · ' : ' ') + esc(e.sub) + '</small></span></label>';
+  return '<label class="it extra' + (e.done ? ' done' : '') + '">' + '<input type="checkbox" data-src="' + e.s + '" data-sid="' + esc(String(e.id)) + '"' + (e.done ? ' checked' : '') + '>' + art(e) + '<span class="nm"><b>' + esc(e.name) + '</b><small>' + chip(e.s, SRC[e.s]) + (e.optional ? 'Opcional · ' : '') + esc(e.sub) + '</small></span></label>';
 }
 function viewToday() {
   const blocks = plan(day), cur = currentBlockId(blocks);
@@ -272,7 +296,7 @@ function viewRoutine() {
     const items = state.items.filter(i => i.block === b.id).sort((a, c) => a.order - c.order);
     const tops = items.filter(i => !i.parent);
     h += '<section class="card"><div class="row"><h3 class="grow">' + esc(b.name) + '<small>' + esc(b.window) + ' · ' + items.length + ' itens</small></h3><button data-a="editblock" data-id="' + esc(b.id) + '">Editar</button><button data-a="newitem" data-id="' + esc(b.id) + '">+ Item</button></div>' +
-      (tops.map(i => [i, ...items.filter(k => k.parent === i.id)]).flat().map(i => '<button class="line' + (i.parent ? ' kid' : '') + '" data-a="edititem" data-id="' + esc(i.id) + '"><span>' + esc(i.name) + '<small>' + esc(daysLabel(i.days)) + (i.links.length ? ' · ' + i.links.map(l => SRC[l.s]).join(', ') : '') + '</small></span><span>›</span></button>').join('') || '<p class="muted">Bloco vazio. Itens do Ritual, Cuidado e Ninho podem aparecer aqui conforme o dia.</p>') + '</section>';
+      (tops.map(i => [i, ...items.filter(k => k.parent === i.id)]).flat().map(i => '<button class="line' + (i.parent ? ' kid' : '') + '" data-a="edititem" data-id="' + esc(i.id) + '">' + art(i.links.map(catalogEntry).filter(Boolean)[0] || (splitEmoji(i.name)[1] ? { s: 'emoji', emoji: splitEmoji(i.name)[1] } : null)) + '<span>' + esc(splitEmoji(i.name)[0]) + '<small>' + esc(daysLabel(i.days)) + (i.links.length ? ' · ' + i.links.map(l => SRC[l.s]).join(', ') : '') + '</small></span><span>›</span></button>').join('') || '<p class="muted">Bloco vazio. Itens do Ritual, Cuidado e Ninho podem aparecer aqui conforme o dia.</p>') + '</section>';
   }
   h += '<section class="card"><h3>Atualizar a partir do Todoist</h3><p class="muted">No Todoist, abra o subprojeto (ex.: “Acordar 🌞”) → ⋯ → Exportar como CSV. Depois escolha o bloco e o arquivo aqui. A ordem e os dias são substituídos; vínculos de itens com o mesmo nome são mantidos.</p><label>Bloco<select id="csvblock">' + blocksSorted().map(b => '<option value="' + esc(b.id) + '">' + esc(b.name) + '</option>').join('') + '<option value="__new">Novo bloco (nome do arquivo)</option></select></label><input type="file" id="csvfile" accept=".csv,text/csv"><small id="csvmsg"></small></section>';
   h += '<section class="card"><h3>Backup</h3><div class="row"><button data-a="export">Exportar backup</button><button data-a="import">Importar backup</button><input type="file" id="importfile" accept="application/json,.json" hidden></div></section>';
@@ -343,7 +367,7 @@ function linkPicker(links) {
   const all = [...(src.ritual.ok ? R.catalog() : []), ...(src.cuidado.ok ? C.catalog() : []), ...(src.ninho.ok ? N.catalog() : [])];
   // vínculos de itens que sumiram do app de origem continuam salvos e visíveis
   for (const l of links) if (!all.some(x => x.s === l.s && String(x.id) === String(l.id))) all.push({ s: l.s, id: l.id, name: String(l.id), sub: 'não encontrado no ' + SRC[l.s] });
-  return '<fieldset><legend>Vínculos com seus apps</legend><input id="linkfilter" placeholder="Buscar (ex.: protetor, lentes, louça)"><div class="picker">' + ['ritual', 'cuidado', 'ninho'].map(s => '<div class="pg"><b>' + SRC[s] + '</b>' + all.filter(x => x.s === s).map(x => '<label class="pk' + (has(x) ? ' sel' : '') + '"><input type="checkbox" name="link" value="' + esc(x.s + '\u0001' + x.id) + '"' + (has(x) ? ' checked' : '') + '><span>' + esc(x.name) + '<small>' + esc(x.sub) + '</small></span></label>').join('') + '</div>').join('') + '</div></fieldset>';
+  return '<fieldset><legend>Vínculos com seus apps</legend><input id="linkfilter" placeholder="Buscar (ex.: protetor, lentes, louça)"><div class="picker">' + ['ritual', 'cuidado', 'ninho'].map(s => '<div class="pg"><b>' + SRC[s] + '</b>' + all.filter(x => x.s === s).map(x => '<label class="pk' + (has(x) ? ' sel' : '') + '"><input type="checkbox" name="link" value="' + esc(x.s + '\u0001' + x.id) + '"' + (has(x) ? ' checked' : '') + '>' + art(x) + '<span>' + esc(x.name) + '<small>' + esc(x.sub) + '</small></span></label>').join('') + '</div>').join('') + '</div></fieldset>';
 }
 function itemDialog(it, blockId) {
   const isNew = !it; it = it || { id: uid(), block: blockId, name: '', note: '', days: [0, 1, 2, 3, 4, 5, 6], order: Math.max(-1, ...state.items.filter(i => i.block === blockId).map(i => i.order)) + 1, parent: null, links: [] };
