@@ -446,19 +446,29 @@ function daySummary(d) {
   if (src.ninho.ok) { const mine = N.house(d).today.filter(e => e.owner === 'J'); house = { total: mine.length, done: mine.filter(e => e.done).length, skip: mine.filter(e => !e.done && state.checks[d]?.['x:ninho:' + e.k]).length }; }
   return { today: { total: t, done: dn, skip: sk }, house, sources: { ritual: src.ritual.ok, cuidado: src.cuidado.ok, ninho: src.ninho.ok } };
 }
+async function saveSummary(force) {
+  if (!user || !state) throw Error('Entre na sua conta');
+  if (!(src.ritual.ok || src.cuidado.ok || src.ninho.ok)) throw Error('Os apps (Ritual, Cuidado, Ninho) ainda não carregaram');
+  for (const d of [...new Set([today(), day])]) {
+    if (d > today()) continue;
+    const data = daySummary(d), key = JSON.stringify(data);
+    if (!force && sumSent[d] === key) continue;
+    const q = await sb.from('sequencia_daily').upsert({ user_id: user.id, day: d, data, updated_at: new Date().toISOString() });
+    if (q.error) throw Error(q.error.message);
+    sumSent[d] = key;
+  }
+}
 function queueSummary() {
   clearTimeout(sumTimer);
-  sumTimer = setTimeout(async () => {
-    if (!user || !state || !(src.ritual.ok || src.cuidado.ok || src.ninho.ok)) return;
-    for (const d of [...new Set([today(), day])]) {
-      if (d > today()) continue;
-      let data; try { data = daySummary(d); } catch { continue; }
-      const key = JSON.stringify(data); if (sumSent[d] === key) continue;
-      const q = await sb.from('sequencia_daily').upsert({ user_id: user.id, day: d, data, updated_at: new Date().toISOString() });
-      if (!q.error) sumSent[d] = key;
-    }
-  }, 1500);
+  sumTimer = setTimeout(() => { saveSummary(false).catch(() => {}); }, 1500);
 }
+$('savesum').onclick = async () => {
+  const b = $('savesum'); if (b.disabled) return;
+  b.disabled = true; b.textContent = 'Salvando…';
+  try { await saveSummary(true); b.textContent = 'Salvo ✓'; }
+  catch (err) { b.textContent = 'Salvar'; alert('Não consegui salvar o resumo: ' + err.message); return void (b.disabled = false); }
+  setTimeout(() => { b.textContent = 'Salvar'; b.disabled = false; }, 2000);
+};
 function render() {
   if (!user || !state || drag) return;
   queueSummary();
