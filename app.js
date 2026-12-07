@@ -438,8 +438,30 @@ function viewHistory() {
   }
   return h + '</section>';
 }
+/* resumo do dia para o Mirante (rotina do Hoje e minhas tarefas da Casa) */
+const sumSent = {}; let sumTimer = null;
+function daySummary(d) {
+  const bl = plan(d), t = bl.reduce((n, x) => n + x.total, 0), dn = bl.reduce((n, x) => n + x.done, 0), sk = bl.reduce((n, x) => n + x.skipped, 0);
+  let house = null;
+  if (src.ninho.ok) { const mine = N.house(d).today.filter(e => e.owner === 'J'); house = { total: mine.length, done: mine.filter(e => e.done).length, skip: mine.filter(e => !e.done && state.checks[d]?.['x:ninho:' + e.k]).length }; }
+  return { today: { total: t, done: dn, skip: sk }, house, sources: { ritual: src.ritual.ok, cuidado: src.cuidado.ok, ninho: src.ninho.ok } };
+}
+function queueSummary() {
+  clearTimeout(sumTimer);
+  sumTimer = setTimeout(async () => {
+    if (!user || !state || !(src.ritual.ok || src.cuidado.ok || src.ninho.ok)) return;
+    for (const d of [...new Set([today(), day])]) {
+      if (d > today()) continue;
+      let data; try { data = daySummary(d); } catch { continue; }
+      const key = JSON.stringify(data); if (sumSent[d] === key) continue;
+      const q = await sb.from('sequencia_daily').upsert({ user_id: user.id, day: d, data, updated_at: new Date().toISOString() });
+      if (!q.error) sumSent[d] = key;
+    }
+  }, 1500);
+}
 function render() {
   if (!user || !state || drag) return;
+  queueSummary();
   $('nav').innerHTML = ['Hoje', 'Casa', 'Rotina', 'Apps', 'Histórico'].map(t => '<button data-tab="' + t + '" class="' + (tab === t ? 'on' : '') + '">' + t + '</button>').join('');
   const keep = window.scrollY, el = $('content');
   el.innerHTML = tab === 'Hoje' ? viewToday() : tab === 'Casa' ? viewHouse() : tab === 'Rotina' ? viewRoutine() : tab === 'Apps' ? viewSources() : viewHistory();
